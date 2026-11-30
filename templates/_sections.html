@@ -1,0 +1,7 @@
+{# Parts of an exam: Multiple Choice and/or True or False. Needs: secs, max_items, locked (optional) #}
+{% set mc = secs|selectattr('type','equalto','MC')|list|first|default(none) %}{% set tf = secs|selectattr('type','equalto','TF')|list|first|default(none) %}
+<div class="sec"><label class="sechead"><input type="checkbox" name="use_mc" value="1" {% if mc %}checked{% endif %} {% if locked %}disabled{% endif %}> Multiple Choice</label>
+<div class="secbody form-grid"><label>Number of items<input type="number" name="mc_items" min="1" max="{{ max_items }}" inputmode="numeric" value="{{ mc.count if mc else 30 }}" {% if locked %}disabled{% endif %}></label>
+<label>Number of choices<select name="mc_choices" {% if locked %}disabled{% endif %}>{% for c in (2,3,4,5) %}<option value="{{ c }}" {% if (mc.choices if mc else 4)==c %}selected{% endif %}>{{ c }} choices · A–{{ 'ABCDE'[c-1] }}</option>{% endfor %}</select></label></div></div>
+<div class="sec"><label class="sechead"><input type="checkbox" name="use_tf" value="1" {% if tf %}checked{% endif %} {% if locked %}disabled{% endif %}> True or False</label>
+<div class="secbody form-grid"><label>Number of items<input type="number" name="tf_items" min="1" max="{{ max_items }}" inputmode="numeric" value="{{ tf.count if tf else 10 }}" {% if locked %}disabled{% endif %}></label></div></div>

@@ -1,0 +1,40 @@
+{% extends 'base.html' %}{% block content %}<div class="page-head"><div><div class="eyebrow">NEW ASSESSMENT</div><h1>Create examination & answer key</h1><p class="muted">{% if active.subject not in ('*','ALL') %}{{ active.subject }} · {% endif %}{{ active.year_level if active.year_level!='ALL' else 'choose year' }} · {{ active.class_set if active.class_set!='ALL' else 'choose set' }}</p></div></div>
+<form method="post" class="panel" id="f">{{ csrf() }}<div class="form-grid">{% if active.subject in ('*','ALL') %}<label>Subject<input name="subject" required maxlength="80" placeholder="e.g. English" value="{{ form.get('subject','') }}"></label>{% endif %}<label>Type<input type="text" name="exam_type" required maxlength="80" placeholder="e.g. Quiz, Midterm Examination" value="{{ form.get('exam_type') or 'Quiz' }}"></label><label>Examination date<input type="date" name="exam_date" value="{{ form.get('exam_date') or today }}"></label>
+{% if active.year_level=='ALL' %}<label>Year level<select name="year_level" required>{% for y in YEARS %}<option {% if form.get('year_level')==y %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>{% endif %}{% if active.class_set=='ALL' %}<label>Class set<select name="class_set" required>{% for s in SETS %}<option {% if form.get('class_set')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>{% endif %}</div>
+<h2>Parts of the examination</h2><p class="muted">Choose Multiple Choice, True or False, or both. Multiple Choice is printed first on the answer sheet.</p>
+{% include '_sections.html' %}
+<p class="notice" id="pages" style="margin-top:14px"></p>
+<h2>Correct answers</h2><p class="muted">Shade exactly one answer for every item. The examination cannot be saved until every item has an answer.</p>
+<div class="keybar"><b id="prog" class="count">0 / 0 answered</b></div><div id="grid"></div>
+<div class="bar"><button class="btn primary" id="save" disabled>Save examination & answer key</button></div><p class="muted" id="hint"></p></form>
+<script src="{{ url_for('static', filename='js/keygrid.js') }}"></script>
+<script>
+(function () {
+  const MAX = {{ max_items }}, INIT = {{ chosen|tojson }}, form = document.getElementById('f'), grid = document.getElementById('grid');
+  const q = n => form.querySelector('[name=' + n + ']');
+  const num = n => Math.max(0, parseInt(q(n).value) || 0);
+  const roman = ['I', 'II', 'III'];
+  let total = 0, first = true;
+  const update = KeyGrid.bind(form, {save: document.getElementById('save'), prog: document.getElementById('prog'), hint: document.getElementById('hint'), extraOk: () => total >= 1 && total <= MAX});
+  function rebuild() {
+    const sel = {MC: [], TF: []};
+    if (first) {                                   // answers kept after a failed submit
+      let pos = 1;
+      [['MC', 'use_mc', 'mc_items'], ['TF', 'use_tf', 'tf_items']].forEach(([t, c, n]) => { if (q(c).checked) { for (let i = 0; i < num(n); i++) sel[t][i] = INIT[pos + i]; pos += num(n); } });
+      first = false;
+    } else grid.querySelectorAll('.key-q').forEach(r => { const c = r.querySelector('input:checked'); sel[r.dataset.type][+r.dataset.idx] = c ? c.value : undefined; });
+    const gs = []; let pos = 1;
+    if (q('use_mc').checked) { const n = num('mc_items'); gs.push({type: 'MC', name: 'Multiple Choice', start: pos, count: n, labels: 'ABCDE'.slice(0, +q('mc_choices').value)}); pos += n; }
+    if (q('use_tf').checked) { const n = num('tf_items'); gs.push({type: 'TF', name: 'True or False', start: pos, count: n, labels: 'TF'}); pos += n; }
+    total = pos - 1;
+    document.querySelectorAll('.secbody').forEach(b => b.classList.toggle('off', !b.parentNode.querySelector('input[type=checkbox]').checked));
+    const pages = Math.max(1, Math.ceil(total / 100));
+    document.getElementById('pages').textContent = total ? `${total} items → ${pages} answer-sheet page(s).` + (total > MAX ? ` The most allowed is ${MAX}.` : '') : 'Choose at least one part and enter the number of items.';
+    if (total > MAX || !total) { grid.innerHTML = ''; update(); return; }
+    gs.forEach((g, k) => { g.title = (gs.length > 1 ? 'Part ' + roman[k] + ' · ' : '') + g.name + ` · items ${g.start}–${g.start + g.count - 1}`; g.chosen = []; for (let i = 0; i < g.count; i++) { const v = sel[g.type][i]; g.chosen.push(v && g.labels.indexOf(v) >= 0 ? v : undefined); } });
+    KeyGrid.build(grid, gs); update();
+  }
+  form.querySelectorAll('.sec input, .sec select').forEach(x => { x.addEventListener('input', rebuild); x.addEventListener('change', rebuild); });
+  rebuild();
+})();
+</script>{% endblock %}

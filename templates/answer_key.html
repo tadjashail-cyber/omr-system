@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% block content %}<div class="page-head"><div><div class="eyebrow">{{ exam.item_count }} items · {{ describe_exam(exam) }}</div><h1>Edit answer key · {{ exam.subject }}</h1></div>
+<div class="actions"><a class="btn" href="{{ url_for('edit_setup', eid=exam.id) }}">Edit setup</a>{% if key_ok %}<a class="btn" href="{{ url_for('sheet_preview', eid=exam.id) }}">Answer sheet</a>{% endif %}
+<form method="post" action="{{ url_for('delete_exam', eid=exam.id) }}" onsubmit="return confirm('Delete this examination{% if results %} and its {{ results }} saved result(s){% endif %}? This cannot be undone.')">{{ csrf() }}<input type="hidden" name="confirm_results" value="1"><button class="btn danger">Delete</button></form></div></div>
+{% if not key_ok %}<div class="alert error"><b>Incomplete answer key.</b> Answer every item, then save. The answer sheet and the scanner stay locked until the key is complete.</div>{% endif %}
+<form method="post" class="panel" id="kf">{{ csrf() }}<div class="keybar"><b id="prog" class="count">0 / {{ exam.item_count }} answered</b></div><div id="grid"></div>
+<div class="bar"><button class="btn primary" id="save" disabled>Save answer key</button></div><p class="muted" id="hint"></p></form>
+{% if key_ok %}<section class="panel" id="generate" style="text-align:center"><p class="muted" style="margin-top:0">The answer key is complete. The answer sheet is generated from this examination's saved key and settings: {{ exam.item_count }} items, {{ describe_exam(exam) }}.</p><a class="btn primary" style="font-size:16px;padding:14px 28px;letter-spacing:.5px" href="{{ url_for('sheet_preview', eid=exam.id) }}">GENERATE ANSWER SHEET</a></section>{% endif %}
+<script src="{{ url_for('static', filename='js/keygrid.js') }}"></script>
+<script>
+(function () {
+  const groups = {{ groups|tojson }}, chosen = {{ chosen|tojson }};
+  groups.forEach(g => { g.chosen = []; for (let i = 0; i < g.count; i++) g.chosen.push(chosen[g.start + i] || undefined); g.type = g.labels === 'TF' ? 'TF' : 'MC'; });
+  KeyGrid.build(document.getElementById('grid'), groups);
+  KeyGrid.bind(document.getElementById('kf'), {save: document.getElementById('save'), prog: document.getElementById('prog'), hint: document.getElementById('hint')})();
+})();
+</script>{% endblock %}

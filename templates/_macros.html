@@ -1,0 +1,29 @@
+{% macro pw(name='password', label='Password', required=true, autocomplete='current-password', minlength='') %}
+<label>{{ label }}<span class="pw"><input type="password" name="{{ name }}" autocomplete="{{ autocomplete }}" {% if required %}required{% endif %} {% if minlength %}minlength="{{ minlength }}"{% endif %}><button type="button" data-pw>Show</button></span></label>
+{% endmacro %}
+{% macro yearsets(ys=none, ss=none, single=false) %}
+<div class="span2"><b style="font-size:14px">Year level{{ '' if single else '(s)' }}</b><div class="checks">{% if not single %}<label><input type="checkbox" name="years" value="ALL"> All</label>{% endif %}{% for y in YEARS %}<label><input type="{{ 'radio' if single else 'checkbox' }}" name="years" value="{{ y }}" {% if single and loop.first %}required{% endif %}> {{ y }}</label>{% endfor %}</div></div>
+<div class="span2"><b style="font-size:14px">Class set{{ '' if single else '(s)' }}</b><div class="checks">{% if not single %}<label><input type="checkbox" name="sets" value="ALL"> All</label>{% endif %}{% for s in SETS %}<label><input type="{{ 'radio' if single else 'checkbox' }}" name="sets" value="{{ s }}" {% if single and loop.first %}required{% endif %}> {{ s }}</label>{% endfor %}</div></div>
+{% endmacro %}
+{% macro icon(n) %}{% set P = {
+'dashboard':'<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+'users':'<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 14 0v1M17 4a4 4 0 0 1 0 8M22 21v-1a6 6 0 0 0-4-5"/>',
+'file':'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/>',
+'filecheck':'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 14l2 2 4-4"/>',
+'camera':'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+'chart':'<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/>',
+'plus':'<path d="M12 5v14M5 12h14"/>',
+'pencil':'<path d="M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3"/>',
+'alert':'<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+'check':'<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+'info':'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+'inbox':'<path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"/>',
+'settings':'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+'download':'<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+'user':'<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/>',
+'logout':'<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>',
+'arrow':'<path d="M5 12h14M13 6l6 6-6 6"/>',
+'x':'<path d="M6 6l12 12M18 6L6 18"/>',
+'book':'<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5"/>'
+} %}<svg class="i" viewBox="0 0 24 24" aria-hidden="true">{{ P.get(n, P['file'])|safe }}</svg>{% endmacro %}
+{% macro empty(ic, title, text, href='', label='') %}<div class="empty-state">{{ icon(ic) }}<b>{{ title }}</b><span>{{ text }}</span>{% if href %}<a class="btn primary small" href="{{ href }}">{{ label }}</a>{% endif %}</div>{% endmacro %}

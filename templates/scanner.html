@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% block content %}
+<div class="page-head"><div><div class="eyebrow">LIVE CAMERA SCANNER</div><h1>{{ exam.subject }}</h1><p class="muted">{{ exam.year_level }} / {{ exam.class_set }} · {{ exam.item_count }} items · {{ pages }} page{{ 's' if pages>1 }}</p></div><a class="btn" href="{{ url_for('scan') }}">Change exam</a></div>
+<div id="alerts"></div>
+<section class="panel" id="camPanel">
+  <div class="chips" id="pageChips"></div>
+  <div class="cam" id="cam"><video id="video" playsinline muted autoplay></video><img id="shot" class="shot hide" alt="Captured sheet"><div class="guide" id="guide"><i></i><i></i><i></i><i></i></div><div class="cam-tip" id="camTip">Fit the whole sheet inside the frame. All 4 black corner marks must be visible. Tap the screen to focus.</div>
+    <div class="cam-bar" id="camBar"><button type="button" class="cam-ic" id="btnClose" aria-label="Close camera">✕</button><button type="button" class="shutter hide" id="btnShot" aria-label="Capture"></button><button type="button" class="cam-ic hide" id="btnTorch" aria-label="Flashlight">🔦</button></div></div>
+  <div id="camMsg"></div>
+  <div class="cam-actions"><button class="btn primary" id="btnOpen">📷 Start Scan</button><button class="btn hide" id="btnRetakeShot">Retake</button><button class="btn success hide" id="btnContinue">Continue</button></div>
+  <details><summary class="muted">Backup: choose a photo from the gallery</summary><input type="file" id="gallery" accept="image/*"></details>
+</section>
+<section id="review" class="hide"></section>
+{% endblock %}
+{% block scripts %}<script>window.OMR={examId:{{ exam.id }},items:{{ exam.item_count }},pages:{{ pages }}};</script><script src="{{ url_for('static',filename='js/scanner.js') }}"></script>{% endblock %}

@@ -1,0 +1,50 @@
+{% extends 'base.html' %}{% from '_macros.html' import pw %}
+{% block bodyclass %}login-body{% endblock %}
+{% block flashes %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<div class="login">
+  <aside class="login-brand">
+    <div class="rays" aria-hidden="true"></div>
+    <div class="brand-top">
+      <img class="seal" src="{{ url_for('static',filename='images/hardam-furigay-logo-clean.png') }}" alt="Furigay Colleges logo">
+      <div class="brand-copy">
+        <div class="product">OMR Examination Checking</div>
+        <p>Scan answer sheets, grade them automatically, and keep every student record in one place.</p>
+      </div>
+    </div>
+    <div class="org">Hardam Furigay Foundation Inc.</div>
+  </aside>
+
+  <section class="login-panel">
+    <div class="login-box">
+      <h1>Sign in</h1>
+      <p class="muted lead">{% if sel in ['admin','teacher'] %}Signing in as {{ sel|title }}. Enter your email and password.{% else %}Choose your account type to continue.{% endif %}</p>
+
+      {% with messages=get_flashed_messages(with_categories=true) %}{% for cat,msg in messages %}<div class="alert {{ cat }}" role="alert">{{ msg }}</div>{% endfor %}{% endwith %}
+
+      <div class="role-grid" role="group" aria-label="Account type">
+        <a class="role-card {{ 'on' if sel=='admin' }}" href="{{ url_for('login',role='admin') }}" aria-current="{{ 'true' if sel=='admin' else 'false' }}"><i class="bub" aria-hidden="true"></i><span><b>Admin</b><small>Teachers, students, records</small></span></a>
+        <a class="role-card {{ 'on' if sel=='teacher' }}" href="{{ url_for('login',role='teacher') }}" aria-current="{{ 'true' if sel=='teacher' else 'false' }}"><i class="bub" aria-hidden="true"></i><span><b>Teacher</b><small>Exams, scanning, grades</small></span></a>
+      </div>
+
+      {% if sel in ['admin','teacher'] %}
+      <form method="post" class="login-form">{{ csrf() }}<input type="hidden" name="role" value="{{ sel }}">
+        <label>Email<input name="identity" value="{{ identity_value|e }}" required autocomplete="username" type="email" placeholder="name@school.edu"></label>
+        {{ pw() }}
+        <button class="btn primary full">Sign in</button>
+      </form>
+      {% else %}
+      <p class="muted hint">Only authorized Admin and Teacher accounts can sign in.</p>
+      {% endif %}
+
+      <div class="apply">
+        <span>No account yet?</span>
+        <a href="{{ url_for('signup',role='admin') }}">Apply as Admin</a>
+        <a href="{{ url_for('signup',role='teacher') }}">Apply as Teacher</a>
+      </div>
+      <div class="login-foot">HFCFI Web-Based OMR Examination Checking System · {{ now_year }}</div>
+    </div>
+  </section>
+</div>
+{% endblock %}

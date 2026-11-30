@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block content %}<div class="page-head"><div><div class="eyebrow">{{ exam.year_level }} / {{ exam.class_set }}</div><h1>Edit exam setup · {{ exam.subject }}</h1></div></div>
+<form method="post" class="panel" id="f">{{ csrf() }}<div class="form-grid"><label>Subject<input name="subject" required maxlength="80" {% if subject_locked %}readonly{% endif %} value="{{ form.get('subject') or exam.subject }}"></label>
+<label>Type<input type="text" name="exam_type" required maxlength="80" placeholder="e.g. Quiz, Midterm Examination" value="{{ form.get('exam_type') or exam.exam_type or 'Quiz' }}"></label>
+<label>Examination date<input type="date" name="exam_date" value="{{ form.get('exam_date') or exam.exam_date or '' }}"></label></div>
+<h2>Parts of the examination</h2>
+{% if locked %}<div class="alert info"><b>Items and choices are locked.</b> {{ n_res }} student result(s) are already saved for this exam, so the number of items and choices can no longer change. Current setup: {{ describe_exam(exam) }}. You can still change its subject, type and date. To change the items, create a new exam or delete this one.</div>
+{% else %}<p class="muted">Changing the parts keeps every answer that still fits. New or changed items must be answered before the key can be saved, and the answer sheet must be printed again.</p>{% endif %}
+{% include '_sections.html' %}
+<div class="bar"><button class="btn primary">Save setup</button><a class="btn" href="{{ url_for('exams') }}">Cancel</a></div></form>
+<script>document.querySelectorAll('.sec').forEach(s => { const c = s.querySelector('input[type=checkbox]'), b = s.querySelector('.secbody'); const f = () => b.classList.toggle('off', !c.checked); c.addEventListener('change', f); f(); });</script>{% endblock %}
