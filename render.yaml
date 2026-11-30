@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: omr-system
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # 1 worker: free plan has 512 MB RAM and the scanner (OpenCV) is memory-heavy
+    startCommand: gunicorn app:app --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /login
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DATABASE_URL        # paste your Neon connection string in the Render dashboard
+        sync: false
+      - key: OMR_SECRET_KEY      # generated once by Render and kept across restarts
+        generateValue: true
+      - key: OMR_HTTPS           # Render serves HTTPS, so the session cookie can be Secure
+        value: "1"
