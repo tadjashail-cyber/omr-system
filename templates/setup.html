@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% from '_macros.html' import pw, icon %}{% block content %}<section class="auth-card wide signup">
+  <div class="signup-head"><span class="signup-ic">{{ icon('shield') }}</span><div><div class="eyebrow">FIRST-TIME SETUP</div><h1>Create the System Admin</h1><p class="muted">The System Admin manages courses, Course Admins, teachers, students and the grading settings. This page closes permanently once the account exists.</p></div></div>
+  <form method="post" class="form-grid">{{ csrf() }}
+    <label class="span2">Full Name<input name="full_name" required maxlength="100" autocomplete="name"></label>
+    <label class="span2">Email<input name="email" type="email" required autocomplete="username"></label>
+    {{ pw('password','Password',true,'new-password',8) }}{{ pw('confirm_password','Confirm password',true,'new-password',8) }}
+    {% if need_key %}<label class="span2">Setup key<input name="setup_key" required autocomplete="off"><small>Set by the person who installed the system (OMR_SETUP_KEY).</small></label>{% endif %}
+    <button class="btn primary span2 full">Create System Admin</button>
+  </form>
+  <div class="auth-links"><a href="{{ url_for('login') }}">Back to login</a></div>
+</section>{% endblock %}

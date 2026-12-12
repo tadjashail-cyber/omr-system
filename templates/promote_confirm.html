@@ -1,0 +1,13 @@
+{% extends 'base.html' %}{% block content %}
+<div class="page-head"><div><div class="eyebrow">PROMOTE TO NEXT YEAR</div><h1>Confirm promotion</h1><p class="muted">Student ID, account, name and all earlier exam records and scores stay exactly as they are. Only the Year Level (and Class Set, if you change it) is updated. If anything fails, nobody is changed.</p></div></div>
+<section class="panel">
+<form method="post" action="{{ url_for('promote_students') }}">{{ csrf() }}<input type="hidden" name="stage" value="apply">
+{% for s in ok %}<input type="hidden" name="ids" value="{{ s.id }}">{% endfor %}
+<label style="max-width:360px">Class Set (optional)<select name="new_set"><option value="">Keep the same Class Set (default)</option>{% for st in SETS %}<option value="{{ st }}" {% if new_set==st %}selected{% endif %}>{{ st }}</option>{% endfor %}</select></label>
+<p class="muted">Example: 1st Year · Set A becomes 2nd Year · Set A. Choose a Class Set only if all these students should move to a different set.</p>
+<div class="table-wrap"><table><thead><tr><th>Student ID</th><th>Name</th><th>From</th><th>To</th></tr></thead><tbody>
+{% for s in ok %}<tr><td><b>{{ s.student_code }}</b></td><td>{{ s.full_name }}</td><td>{{ s.year_level }} · {{ s.class_set }}</td><td><b>{{ next_year[s.year_level] }} · {{ new_set or s.class_set }}</b></td></tr>{% endfor %}
+</tbody></table></div>
+{% if skipped %}<div class="alert info"><b>Not included ({{ skipped|length }}):</b> {% for s,why in skipped %}{{ s.full_name if s else '?' }} — {{ why }}{% if not loop.last %}; {% endif %}{% endfor %}. Remove these from your selection to continue.</div>{% endif %}
+<div class="actions" style="margin-top:12px"><a class="btn" href="{{ url_for('students') }}">Cancel</a>{% if not skipped %}<button class="btn primary">Confirm: promote {{ ok|length }} student(s)</button>{% endif %}</div>
+</form></section>{% endblock %}

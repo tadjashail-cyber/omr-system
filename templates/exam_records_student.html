@@ -1,0 +1,3 @@
+{% extends 'base.html' %}{% from '_macros.html' import icon, cat_boxes %}{% block content %}
+<div class="page-head"><div><div class="eyebrow"><a href="{{ url_for('exam_records') }}">EXAMINATION RECORDS</a> / STUDENT</div><h1>{{ s.full_name }}</h1><p class="muted">{{ s.student_code }} · {{ s.year_level }} · {{ s.class_set }}. Examination scores only, not an official subject grade. Click an examination for its item analysis.</p></div></div>
+{{ cat_boxes(boxes, cats, analysis=('exam_item_analysis', {'sid': s.id})) }}{% endblock %}

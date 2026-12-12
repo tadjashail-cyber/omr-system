@@ -1,0 +1,154 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import yearsets, icon, coursebar, course_select with context %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">MANAGEMENT</div>
+    <h1>Students{% if sel_course %} <span class="h1-sub">· {{ sel_course.name }}</span>{% endif %}</h1>
+    <p class="muted">{% if is_sys %}Every student record across all courses. Pick a course to narrow the list.{% else %}Manage student academic records and class assignments.{% endif %}</p>
+  </div>
+</div>
+
+{% if pending %}
+<section class="panel pending-panel">
+  <h2>{{ icon('inbox') }} Student applications <span class="pill warn">{{ pending|length }}</span></h2>
+  <p class="muted">These students registered (or registered again for a new year level / class set) and chose where they belong. A student who is moving stays in the current class until you approve. {% if me.role == 'teacher' %}Only applicants for the classes you are assigned to are shown here. {% endif %}Check that the name and Student ID are really theirs, then approve: they move into the class they chose and can sign in. Reject if the details are wrong; they can register again.</p>
+  <div class="table-wrap"><table><thead><tr><th>Student ID</th><th>Full Name</th><th>Email</th><th>Year · Set</th><th></th></tr></thead><tbody>
+  {% for s in pending %}<tr><td><b>{{ s.student_code }}</b></td><td>{{ s.full_name }}</td><td>{{ s.email or '—' }}</td><td><span class="pill">{{ s.req_year }} · {{ s.req_set }}</span><br><small class="muted">{% if s.year_level and s.year_level == s.req_year and s.class_set == s.req_set %}registering again, same class{% elif s.year_level %}moving from {{ s.year_level }} · {{ s.class_set }}{% else %}new student{% endif %}</small></td>
+    <td style="white-space:nowrap">
+      <form method="post" action="{{ url_for('approve_student', sid=s.id) }}" style="display:inline">{{ csrf() }}<button class="btn small primary">{{ icon('plus') }}Approve</button></form>
+      <form method="post" action="{{ url_for('reject_student', sid=s.id) }}" style="display:inline" data-confirm="Reject the registration of {{ s.full_name }}?">{{ csrf() }}<button class="btn small danger">Reject</button></form>
+    </td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+{% if me.role == 'teacher' and unplaced %}
+<section class="panel pending-panel">
+  <h2>{{ icon('cap') }} Waiting for a class <span class="pill warn">{{ unplaced|length }}</span></h2>
+  <p class="muted">These students registered themselves. Add them to your current class ({{ active.year_level }} · {{ active.class_set }}) so they appear in your list, scans and records. Or open <b>Edit</b> in the list below to choose another class.</p>
+  <div class="table-wrap"><table><thead><tr><th>Student ID</th><th>Full Name</th><th>Email</th><th></th></tr></thead><tbody>
+  {% for s in unplaced %}<tr><td><b>{{ s.student_code }}</b></td><td>{{ s.full_name }}</td><td>{{ s.email or '—' }}</td>
+    <td><form method="post" action="{{ url_for('place_student', sid=s.id) }}">{{ csrf() }}<button class="btn small primary">{{ icon('plus') }}Add to {{ active.year_level }} · {{ active.class_set }}</button></form></td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+{% if me.role == 'teacher' %}
+<section class="panel">
+  <h2>Add student record</h2>
+  <p class="muted">Students can also register themselves from the login page. A record you add here goes straight into that year level and class set, so every teacher of that class sees it. The email is required: the student signs in with this email and the Student ID.</p>
+  <form method="post" action="{{ url_for('create_account', role='student') }}" class="form-grid">
+    {{ csrf() }}
+    <label>Student Full Name
+      <input type="text" name="full_name" autocomplete="name" required>
+    </label>
+    <label>Email
+      <input type="email" name="email" inputmode="email" autocomplete="off" placeholder="name@email.com" required>
+    </label>
+    <label>Student ID
+      <input type="text" name="student_id" placeholder="COL-00-0000"
+             pattern="COL-[0-9]{2}-[0-9]{4}" title="Use the format COL-00-0000"
+             maxlength="11" autocapitalize="characters" required>
+    </label>
+    {% if active and active.year_level in YEARS and active.class_set in SETS %}
+    <div class="span2"><b style="font-size:14px">Year level &amp; class set</b>
+      <p class="muted" style="margin:4px 0 0">{{ active.year_level }} · {{ active.class_set }} (filled in automatically from your current class)</p>
+    </div>
+    {% else %}
+    {{ yearsets(single=true) }}
+    {% endif %}
+    <button class="btn primary span2" type="submit">Add student</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="panel">
+  <form method="get" class="inline-form filter-row">
+    {{ course_select() }}
+    <label>Search<input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Name, Student ID or email"></label>
+    {% if me.role != 'teacher' %}
+    <label>Year<select name="year"><option value="">All</option>{% for y in YEARS %}<option {% if args.get('year')==y %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
+    <label>Set<select name="set"><option value="">All</option>{% for s in SETS %}<option {% if args.get('set')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+    <label>Class<select name="placed"><option value="">Any</option><option value="no" {% if args.get('placed')=='no' %}selected{% endif %}>Not placed yet</option></select></label>
+    {% endif %}
+    <button class="btn">Filter</button>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="page-head">
+    <div>
+      <h2>Student list</h2>
+      <p class="muted">{{ rows|length }} student record(s) {% if is_sys %}shown{% else %}visible in your assigned scope{% endif %}. School Year {{ school_year }}.{% if me.role=='teacher' and active %} Showing every student of <b>{{ active.year_level }} · {{ active.class_set }}</b>{% if active.subject not in ('*','ALL') %} (subject {{ active|sl }}){% endif %}. Students are not enrolled per subject.{% endif %}</p>
+    </div>
+    {% if me.role != 'teacher' %}<a class="btn small" href="{{ url_for('year_end', **({'course': sel_course.id} if sel_course else {})) }}">{{ icon('calendar') }}Year-end Cleanup</a>{% endif %}
+  </div>
+  {% if me.role == 'teacher' %}
+  <form method="post" action="{{ url_for('promote_students') }}" id="promote-form" class="inline-form" style="margin:0 0 10px">{{ csrf() }}<input type="hidden" name="stage" value="review">
+    <label style="min-width:0"><span><input type="checkbox" id="pick-all"> Select all</span></label>
+    <button class="btn primary" type="submit">{{ icon('arrow') }}Promote to Next Year</button>
+    <small class="muted">Tick the students, then press Promote. You will see a confirmation screen first.</small></form>
+  <script>document.getElementById('pick-all')?.addEventListener('change',e=>document.querySelectorAll('input.pick-s').forEach(c=>c.checked=e.target.checked));</script>
+  {% endif %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          {% if me.role == 'teacher' %}<th></th>{% endif %}
+          <th>Student ID</th>
+          <th>Full Name</th>
+          <th>Email</th>
+          {% if me.role != 'teacher' %}<th>Course</th>{% endif %}
+          <th>Year Level</th>
+          <th>Class Set</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for student in rows %}
+        <tr>
+          {% if me.role == 'teacher' %}<td><input type="checkbox" class="pick-s" name="ids" value="{{ student.id }}" form="promote-form" aria-label="Select {{ student.full_name }}"></td>{% endif %}
+          <td><b>{{ student.student_code }}</b></td>
+          <td>{{ student.full_name }}{% if student.self_registered %}<small><span class="pill ok">self-registered</span></small>{% endif %}{% if school_year and student.school_year != school_year %} <small><span class="pill warn" title="Has not registered again for School Year {{ school_year }}">not re-registered</span></small>{% endif %}</td>
+          <td>{% if student.email %}{{ student.email }}{% else %}<span class="pill">no email yet</span>{% endif %}</td>
+          {% if me.role != 'teacher' %}<td>{{ cn.get(student.course_id, '—') }}</td>{% endif %}
+          <td>{% if student.year_level %}{{ student.year_level }}{% else %}<span class="pill warn">not placed</span>{% endif %}</td>
+          <td>{{ student.class_set or '—' }}</td>
+          <td>
+            <details>
+              <summary class="btn small">Edit</summary>
+              <form method="post" action="{{ url_for('edit_student', sid=student.id) }}" class="form-grid" style="min-width:250px">
+                {{ csrf() }}
+                <label class="span2">Full Name<input type="text" name="full_name" value="{{ student.full_name }}" required></label>
+                <label class="span2">Student ID<input type="text" name="student_id" value="{{ student.student_code }}" pattern="COL-[0-9]{2}-[0-9]{4}" title="Use the format COL-00-0000" maxlength="11" autocapitalize="characters" required></label>
+                <label class="span2">Email<input type="email" name="email" value="{{ student.email or '' }}" placeholder="name@email.com" required></label>
+                {% if is_sys %}<label class="span2">Course<select name="course_id">{% for c in courses_all %}<option value="{{ c.id }}" {% if student.course_id==c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>{% endif %}
+                <label>Year Level<select name="year_level" required><option value="">Select</option>{% for y in YEARS %}<option {% if student.year_level == y %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
+                <label>Class Set<select name="class_set" required><option value="">Select</option>{% for st in SETS %}<option {% if student.class_set == st %}selected{% endif %}>{{ st }}</option>{% endfor %}</select></label>
+                <button class="btn small primary span2" type="submit">Save changes</button>
+              </form>
+            </details>
+            <form method="post" action="{{ url_for('delete_student', sid=student.id) }}" style="margin-top:6px"
+                  data-confirm="Delete {{ student.full_name }}?{% if counts.get(student.id) %} This also deletes {{ counts.get(student.id) }} grade record(s) of this student.{% endif %} This cannot be undone.">
+              {{ csrf() }}
+              <button class="btn small danger" type="submit">Delete</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="8">
+            <div class="empty-state">{{ icon('users') }}
+              <b>No students found.</b>
+              <small class="muted">Student records visible in your course or class assignment will appear here.</small>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

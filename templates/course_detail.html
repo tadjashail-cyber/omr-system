@@ -1,0 +1,32 @@
+{% extends 'base.html' %}{% from '_macros.html' import pw, icon, empty %}{% block content %}
+<div class="page-head"><div><div class="eyebrow"><a href="{{ url_for('courses') }}">COURSES</a> / COURSE</div><h1>{{ c.name }}{% if c.code %} <span class="h1-sub">· {{ c.code }}</span>{% endif %}</h1></div></div>
+<section class="panel"><form method="post" action="{{ url_for('set_course_code',cid=c.id) }}" class="inline-form">{{ csrf() }}<label>Course code<input name="course_code" value="{{ c.code or '' }}" required maxlength="20" placeholder="e.g. BSIT" style="text-transform:uppercase"></label><button class="btn small">{{ 'Change code' if c.code else 'Save code' }}</button>{% if not c.code %}<small class="muted">This course was created before Course Codes existed. Please add one.</small>{% endif %}</form>
+<a class="btn small" href="{{ url_for('subjects_page',course=c.id) }}">Subjects of this course</a></section>
+<div class="stats">
+  <div class="stat s-blue"><span class="stat-ic">{{ icon('cap') }}</span><div><span>Students</span><strong>{{ use.students }}</strong></div></div>
+  <div class="stat s-blue"><span class="stat-ic">{{ icon('users') }}</span><div><span>Teachers</span><strong>{{ use.teachers }}</strong></div></div>
+  <div class="stat s-green"><span class="stat-ic">{{ icon('book') }}</span><div><span>Grade records</span><strong>{{ use.records }}</strong></div></div>
+</div>
+{% if unplaced %}<a class="draft-alert" href="{{ url_for('students',course=c.id,placed='no') }}">{{ icon('cap') }}<span><b>{{ unplaced }} student{{ '' if unplaced==1 else 's' }}</b> not placed in a class yet.</span><span class="go">View {{ icon('arrow') }}</span></a>{% endif %}
+<div class="quick-grid">
+  <a class="quick q-blue" href="{{ url_for('students',course=c.id) }}"><b>{{ icon('cap') }}All students</b><span>View, correct, move or remove records</span></a>
+  <a class="quick q-blue" href="{{ url_for('teachers',course=c.id) }}"><b>{{ icon('users') }}Teachers</b><span>Accounts and assignments</span></a>
+  <a class="quick q-green" href="{{ url_for('results',course=c.id) }}"><b>{{ icon('book') }}Academic records</b><span>Draft and published grades</span></a>
+  <a class="quick q-green" href="{{ url_for('subject_summary',course=c.id) }}"><b>{{ icon('chart') }}Subject grades</b><span>Computed per student</span></a>
+</div>
+<div class="two-col">
+<section class="panel"><h2>Course Admin</h2>
+{% if admin %}<div class="person"><b>{{ admin.full_name }}</b><small>{{ admin.email }}</small><span class="pill {{ admin.status }}">{{ admin.status }}</span></div>
+<p class="muted"><a href="{{ url_for('course_admins',course=c.id) }}">Manage this Course Admin {{ icon('arrow') }}</a></p>
+{% else %}{{ empty('shield','No Course Admin yet','Create one directly, or approve an application.', url_for('course_admins',course=c.id), 'Add Course Admin') }}{% endif %}</section>
+<section class="panel"><h2>Students by class</h2>
+{% if by_class %}<div class="table-wrap"><table><thead><tr><th>Year level</th><th>Class set</th><th>Students</th></tr></thead><tbody>{% for r in by_class %}<tr><td>{{ r.y }}</td><td>{{ r.s or '—' }}</td><td><a href="{{ url_for('students',course=c.id,year=r.y if r.y!='Not placed' else None,set=r.s or None,placed='no' if r.y=='Not placed' else None) }}"><b>{{ r.n }}</b></a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No students yet.</p>{% endif %}</section>
+</div>
+<section class="panel"><h2>Teachers</h2>{% if teachers %}<div class="table-wrap"><table><thead><tr><th>Teacher</th><th>Status</th></tr></thead><tbody>{% for t in teachers %}<tr><td><b>{{ t.full_name }}</b><small>{{ t.email }}</small></td><td><span class="pill {{ t.status }}">{{ t.status }}</span></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No teachers yet.</p>{% endif %}</section>
+<section class="panel danger-zone"><h2>Course settings</h2>
+<form method="post" action="{{ url_for('rename_course',cid=c.id) }}" data-confirm="Rename this course? The new name will appear everywhere." class="form-grid">{{ csrf() }}<label>Course name<input name="course_name" value="{{ c.name }}" maxlength="100" required></label>{{ pw('course_password','Your password (to confirm)') }}<button class="btn primary span2">Update course name</button></form>
+<hr>
+<h3>Delete course</h3>
+{% if use.all_refs %}<p class="muted">This course still has accounts, students, examinations or records, so it cannot be deleted. Only an empty course can be removed.</p>
+{% else %}<form method="post" action="{{ url_for('delete_course',cid=c.id) }}" data-confirm="Delete the course {{ c.name }}? This cannot be undone." class="inline-form">{{ csrf() }}{{ pw('course_password','Your password (to confirm)') }}<button class="btn danger">Delete empty course</button></form>{% endif %}</section>
+{% endblock %}

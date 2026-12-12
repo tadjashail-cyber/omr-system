@@ -1,0 +1,9 @@
+{% extends 'base.html' %}{% from '_macros.html' import icon, empty %}{% block content %}
+<div class="page-head"><div><div class="eyebrow">SYSTEM ADMIN</div><h1>Courses</h1><p class="muted">Courses are created here. Course Admins, Teachers and Students pick one of these when they sign up.</p></div></div>
+<section class="panel"><h2>Add a course</h2><form method="post" action="{{ url_for('add_course') }}" class="inline-form">{{ csrf() }}<label>Course name<input name="course_name" required maxlength="100" placeholder="e.g. BS Information Technology"></label><label>Course code<input name="course_code" required maxlength="20" placeholder="e.g. BSIT" style="text-transform:uppercase"></label><button class="btn primary">{{ icon('plus') }}Add course</button></form></section>
+{% if rows %}<div class="course-grid">{% for c in rows %}<a class="course-card" href="{{ url_for('course_detail',cid=c.id) }}">
+  <div class="cc-top"><span class="cc-ic">{{ icon('building') }}</span><h3>{{ c.name }}{% if c.code %} <small class="pill">{{ c.code }}</small>{% else %} <small class="pill warn">no code</small>{% endif %}</h3></div>
+  <div class="cc-admin">{% if c.admin %}{{ icon('shield') }}<span>{{ c.admin.full_name }}</span>{% if c.admin.status=='pending' %}<span class="pill pending">pending</span>{% endif %}{% else %}<span class="pill bad">No Course Admin</span>{% endif %}</div>
+  <div class="cc-stats"><div><strong>{{ c.students }}</strong><small>Students</small></div><div><strong>{{ c.teachers }}</strong><small>Teachers</small></div></div>
+  <span class="cc-go">Open course {{ icon('arrow') }}</span></a>{% endfor %}</div>
+{% else %}<section class="panel">{{ empty('building','No courses yet','Add your first course above.') }}</section>{% endif %}{% endblock %}

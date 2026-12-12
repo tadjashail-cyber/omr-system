@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block content %}
+<div class="page-head"><div><div class="eyebrow"><a href="{{ back }}">&larr; Back</a></div><h1>{{ e.exam_name or e.subject }}{% if e.subject_code %} <span class="h1-sub">· {{ e.subject_code }}</span>{% endif %}</h1><p class="muted">{{ s.full_name }} · {{ e.exam_type }} · {{ ia.right }}/{{ ia['items']|length }} correct{% if not ia.scanned %} · No answer sheet was scanned for this examination (recorded as zero){% endif %}</p></div></div>
+<section class="panel"><div class="table-wrap"><table><thead><tr><th>Item</th><th>Selected answer</th><th>Correct answer</th><th>Status</th></tr></thead><tbody>
+{% for i in ia['items'] %}<tr><td>Item {{ i.n }}</td><td>{{ i.chosen }}</td><td>{{ i.correct }}</td><td><span class="pill {{ 'ok' if i.ok else 'bad' }}">{{ 'Correct' if i.ok else 'Incorrect' }}</span></td></tr>{% else %}<tr><td colspan="4">No items.</td></tr>{% endfor %}
+</tbody></table></div></section>{% endblock %}

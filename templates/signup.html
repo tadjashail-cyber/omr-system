@@ -1,0 +1,25 @@
+{% extends 'base.html' %}{% from '_macros.html' import pw, icon, course_options, assign_picker with context %}
+{% set T = {'admin': ('COURSE ADMIN APPLICATION','Course Admin sign-up','Choose the course you will manage. The System Admin approves your application before you can sign in.','shield','Submit application'),
+            'teacher': ('TEACHER APPLICATION','Teacher sign-up','Choose your course, then the Year Levels, Subjects and Class Sets you teach. The Course Admin approves your application.','users','Submit application'),
+            'student': ('STUDENT REGISTRATION','Student registration','Choose your course, year level and class set, then enter your details. No password: after a teacher approves you, you sign in with your email and Student ID. Returning student? Register again every new school year with the same name, Student ID and email.','cap','Register') }[role] %}
+{% block content %}<section class="auth-card wide signup">
+  <div class="signup-head"><span class="signup-ic">{{ icon(T[3]) }}</span><div><div class="eyebrow">{{ T[0] }}</div><h1>{{ T[1] }}</h1><p class="muted">{{ T[2] }}</p></div></div>
+  {% if not courses %}<div class="notice"><b>No courses yet</b><p>The System Admin has not added any course. Please come back after a course has been created.</p></div>{% endif %}
+  <form method="post" class="form-grid" {% if not courses %}inert{% endif %}>{{ csrf() }}
+    <label class="span2">Course<select name="course_id" required>{{ course_options(courses, form.get('course_id')) }}</select></label>
+    <label class="span2">{{ 'Full Name' if role=='student' else 'Complete Name' }}<input name="full_name" value="{{ form.get('full_name','') }}" required maxlength="100" autocomplete="name" placeholder="{{ 'Juan A. Dela Cruz' if role=='student' else '' }}"></label>
+    {% if role=='student' %}
+      <label>Email<input name="email" type="email" inputmode="email" value="{{ form.get('email','') }}" required autocomplete="email" placeholder="name@email.com"></label>
+      <label>Student ID<input name="student_id" value="{{ form.get('student_id','') }}" required placeholder="COL-00-0000" pattern="COL-[0-9]{2}-[0-9]{4}" title="Use the format COL-00-0000" maxlength="11" autocapitalize="characters" autocomplete="off" class="mono"></label>
+      <label>Year level<select name="year_level" required><option value="">Select</option>{% for y in YEARS %}<option {% if form.get('year_level')==y %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
+      <label>Class set<select name="class_set" required><option value="">Select</option>{% for s in SETS %}<option {% if form.get('class_set')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+      <div class="span2 hint-box">{{ icon('info') }}<span>A teacher of your <b>year level and class set</b> must approve your registration before you can sign in. You will see only the records your teacher has <b>published</b>.<br>Moving up to the next year or changing set? Register again with the <b>same name, course, Student ID and email</b>: your record is updated, not duplicated, and you stay in your current class until a teacher approves.</span></div>
+    {% else %}
+      <label>Email<input name="email" type="email" value="{{ form.get('email','') }}" required autocomplete="email"></label>
+      {{ pw('password','Password',true,'new-password',8) }}
+      {% if role=='teacher' %}{{ assign_picker(subj_map) }}{% endif %}
+    {% endif %}
+    <button class="btn primary span2 full">{{ T[4] }}</button>
+  </form>
+  <div class="auth-links"><a href="{{ url_for('login') }}">Back to login</a></div>
+</section>{% endblock %}

@@ -1,0 +1,99 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, course_select %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">MANAGEMENT</div>
+    <h1>Year-end Cleanup{% if sel_course %} <span class="h1-sub">· {{ sel_course.name }}</span>{% endif %}</h1>
+    <p class="muted">Students who have not registered again for <b>School Year {{ sy }}</b>. Keep the ones who are still enrolled, export the list, then delete the rest.</p>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat s-green"><span class="stat-ic">{{ icon('check') }}</span><div><span>Registered for SY {{ sy }}</span><strong>{{ done_n }}</strong></div></div>
+  <div class="stat s-amber"><span class="stat-ic">{{ icon('calendar') }}</span><div><span>Not re-registered</span><strong>{{ rows|length }}</strong></div></div>
+  <div class="stat s-blue"><span class="stat-ic">{{ icon('inbox') }}</span><div><span>Waiting for approval</span><strong>{{ waiting|length }}</strong></div></div>
+</div>
+
+<section class="panel">
+  <h2>{{ icon('calendar') }} School Year {{ sy }}</h2>
+  <p class="muted" style="margin-top:4px">{% if started %}Started on {{ started }}. {% endif %}A student counts as registered for this school year when a teacher approves their registration, adds them, places them in a class, or moves them to another year level / class set{% if is_sys %}, or when you keep them below{% endif %}.</p>
+  {% if is_sys %}
+  <details class="sy-start">
+    <summary class="btn small">{{ icon('plus') }}Start a new school year</summary>
+    <form method="post" action="{{ url_for('start_school_year') }}" class="form-grid" style="margin-top:12px">
+      {{ csrf() }}
+      <label>New school year<input name="school_year" value="{{ next_sy }}" pattern="[0-9]{4}-[0-9]{4}" placeholder="2027-2028" required></label>
+      <div class="span2 notice notice-soft" style="margin:0">{{ icon('info') }}<span>Nothing is deleted. Every student moves to this list until they register again for the new school year (students keep their class and grades; they can still sign in). Do this once, when enrollment for the new school year opens.</span></div>
+      <label class="span2" style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="confirm" value="1" required> I understand. Start the new school year. Released grades will be hidden again (students see points only until the teacher releases them).</label>
+      <button class="btn primary span2">Start new school year</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+
+{% if waiting %}
+<section class="panel pending-panel">
+  <h2>{{ icon('inbox') }} Re-registration waiting for approval <span class="pill warn">{{ waiting|length }}</span></h2>
+  <p class="muted">These students already registered again, but a teacher has not approved it yet. They cannot be deleted from here. Approve or reject them on the <a href="{{ url_for('students') }}">Students</a> page.</p>
+  <div class="table-wrap"><table><thead><tr><th>Student ID</th><th>Full Name</th>{% if is_sys %}<th>Course</th>{% endif %}<th>Now</th><th>Requested</th></tr></thead><tbody>
+  {% for s in waiting %}<tr><td><b>{{ s.student_code }}</b></td><td>{{ s.full_name }}</td>{% if is_sys %}<td>{{ cn.get(s.course_id,'—') }}</td>{% endif %}<td>{{ s.year_level }} · {{ s.class_set }}</td><td><span class="pill">{{ s.req_year }} · {{ s.req_set }}</span></td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+<section class="panel">
+  <form method="get" class="inline-form filter-row">
+    {{ course_select() }}
+    <label>Search<input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Name, Student ID or email"></label>
+    <label>Year<select name="year"><option value="">All</option>{% for y in YEARS %}<option {% if args.get('year')==y %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
+    <label>Set<select name="set"><option value="">All</option>{% for s in SETS %}<option {% if args.get('set')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+    <button class="btn">Filter</button>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="page-head">
+    <div>
+      <h2>Not re-registered for SY {{ sy }}</h2>
+      <p class="muted">{{ rows|length }} student(s). Graduates and students who stopped also appear here. Export the list first if you need a copy.</p>
+    </div>
+    {% if rows or waiting %}<a class="btn small" href="{{ url_for('year_end_export', **args) }}">{{ icon('download') }}Export CSV</a>{% endif %}
+  </div>
+  <form method="post" action="{{ url_for('year_end_apply', **args) }}">
+    {{ csrf() }}
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th style="width:36px"><input type="checkbox" data-check-all aria-label="Select all"></th>
+          <th>Student ID</th><th>Full Name</th>{% if is_sys %}<th>Course</th>{% endif %}<th>Year · Set</th><th>Last registered</th><th>Grade records</th>
+        </tr></thead>
+        <tbody>
+        {% for s in rows %}
+          <tr>
+            <td><input type="checkbox" name="ids" value="{{ s.id }}" aria-label="Select {{ s.full_name }}"></td>
+            <td><b>{{ s.student_code }}</b></td>
+            <td>{{ s.full_name }}{% if s.email %}<br><small class="muted">{{ s.email }}</small>{% endif %}</td>
+            {% if is_sys %}<td>{{ cn.get(s.course_id,'—') }}</td>{% endif %}
+            <td>{% if s.year_level %}{{ s.year_level }} · {{ s.class_set }}{% else %}<span class="pill warn">not placed</span>{% endif %}</td>
+            <td>{% if s.school_year %}SY {{ s.school_year }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td>{{ counts.get(s.id, 0) }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7"><div class="empty-state">{{ icon('check') }}<b>Everyone is registered for SY {{ sy }}.</b><small class="muted">Students who do not register again after a new school year starts will appear here.</small></div></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if rows %}
+    <div class="ye-actions">
+      <button class="btn" name="action" value="keep">{{ icon('check') }}Keep checked (still enrolled)</button>
+      <span class="ye-del">
+        <input name="confirm_text" placeholder="Type DELETE" autocomplete="off" aria-label="Type DELETE to confirm">
+        <button class="btn danger" name="action" value="delete" data-confirm-click="Delete the checked students together with ALL their grades and scanned results? This cannot be undone.">{{ icon('x') }}Delete checked</button>
+      </span>
+    </div>
+    {% endif %}
+  </form>
+</section>
+{% endblock %}

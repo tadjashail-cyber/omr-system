@@ -1,0 +1,47 @@
+{% extends 'base.html' %}{% from '_macros.html' import pw, icon %}
+{% block bodyclass %}login-body{% endblock %}
+{% block flashes %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<div class="login">
+  <aside class="login-brand">
+    <div class="rays" aria-hidden="true"></div>
+    <div class="brand-top">
+      <img class="seal" src="{{ url_for('static',filename='images/hardam-furigay-logo-clean.png') }}" alt="Furigay Colleges logo">
+      <div class="brand-copy">
+        <div class="product">OMR Examination Checking</div>
+        <p>Scan answer sheets, grade them automatically, and keep every student record in one place.</p>
+      </div>
+    </div>
+    <div class="org">Hardam Furigay College Foundation Inc.</div>
+  </aside>
+
+  <section class="login-panel">
+    <div class="login-box">
+      <h1>Sign in</h1>
+      <p class="muted lead">Enter your email and password. Students: your password is your Student ID (COL-00-0000).</p>
+
+      {% with messages=get_flashed_messages(with_categories=true) %}{% for cat,msg in messages %}<div class="alert {{ cat }}" role="{{ 'alert' if cat=='error' else 'status' }}">{{ icon('alert' if cat=='error' else 'check' if cat=='success' else 'info') }}<span class="alert-msg">{{ msg }}</span></div>{% endfor %}{% endwith %}
+
+      {% if needs_setup %}<a class="setup-banner" href="{{ url_for('first_setup') }}">{{ icon('shield') }}<span><b>First-time setup</b><small>No System Admin exists yet. Create it now.</small></span>{{ icon('arrow') }}</a>{% endif %}
+
+      <form method="post" class="login-form">{{ csrf() }}
+        <label>Email<input name="identity" value="{{ identity_value|e }}" required autocomplete="username" type="email" inputmode="email" placeholder="name@email.com"></label>
+        {{ pw() }}
+        {% if captcha %}<label>CAPTCHA: {{ captcha }}<input name="captcha" required autocomplete="off"></label>{% endif %}
+        <button class="btn primary full">Sign in</button>
+      </form>
+
+      <div class="apply">
+        <span>No account yet?</span>
+        <a href="{{ url_for('signup',role='admin') }}">Apply as Course Admin</a>
+        <a href="{{ url_for('signup',role='teacher') }}">Apply as Teacher</a>
+        <a href="{{ url_for('signup',role='student') }}">Register as Student</a>
+      </div>
+      <div class="login-foot">HFCFI Web-Based OMR Examination Checking System · {{ now_year }}{% if dev_name %} · Developed by {{ dev_name }}{% endif %}{% if contact_email %}<br>Need help? <a href="#" id="help-mail" data-u="{{ contact_email.split('@')[0] }}" data-d="{{ contact_email.split('@')[1] }}">Contact support</a>{% endif %}</div>
+    </div>
+  </section>
+</div>
+<script type="application/ld+json">{{ {'@context':'https://schema.org','@type':'WebApplication','name':'HFCFI OMR Examination Checking','url':request.url_root,'applicationCategory':'EducationalApplication','operatingSystem':'Any','description':'Scan answer sheets, grade them automatically and keep every student record in one place.','publisher':{'@type':'Organization','name':'Hardam Furigay College Foundation Inc.'}}|tojson }}</script>
+<script>(function(){var a=document.getElementById('help-mail');if(a)a.addEventListener('click',function(e){e.preventDefault();location.href='mailto:'+a.dataset.u+'@'+a.dataset.d;});})();</script>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% from '_macros.html' import icon %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">MANAGEMENT</div><h1>Blocked Logins</h1><p class="muted">Emails that cannot sign in because of failed attempts or deactivation.</p></div></div>
+<section class="panel">
+  {% for r in rows %}
+  <form method="post" style="display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:8px 0">
+    {{ csrf() }}<input type="hidden" name="email" value="{{ r.email }}">
+    <span>{{ r.email }} <small class="muted">{{ r.kind }}</small></span><button class="btn small">Unban</button>
+  </form>
+  {% else %}<div class="empty-state">{{ icon('check') }}<b>No blocked accounts.</b></div>{% endfor %}
+</section>
+{% endblock %}
