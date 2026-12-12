@@ -164,7 +164,7 @@ def healthz(): return Response('ok', mimetype='text/plain')   # for Render healt
 
 
 @app.route('/robots.txt')
-def robots(): return Response('User-agent: *\nAllow: /login$\nAllow: /static/\nDisallow: /\nSitemap: ' + url_for('sitemap', _external=True) + '\n', mimetype='text/plain')
+def robots(): return Response('User-agent: *\nAllow: /login$\nAllow: /static/\nAllow: /sitemap.xml/nDisallow: /\nSitemap:' + url_for('sitemap', _external=True) + '\n', mimetype='text/plain')
 
 
 @app.route('/sitemap.xml')
