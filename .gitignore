@@ -1,0 +1,19 @@
+# secrets / local data - NEVER push these
+.env
+database/*.db
+database/secret.key
+database/backups/*
+!database/.gitkeep
+!database/backups/.gitkeep
+certs/
+omr-backup-*.json
+
+# temporary scan files
+uploads/scans/*
+!uploads/scans/.gitkeep
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
