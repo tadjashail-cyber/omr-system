@@ -1826,6 +1826,14 @@ def grade_calc_delete(cid):
 
 import scan_api
 scan_api.register(app, dict(db=db, roles=roles, current_user=current_user, active_assignment=active_assignment, visible_exams=visible_exams, ID_RE=ID_RE, _exam_or_404=_exam_or_404))
+@app.route('/sitemap.xml')
+def sitemap():
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://omr-system-fasq.onrender.com/</loc><priority>1.0</priority></url>
+  <url><loc>https://omr-system-fasq.onrender.com/login</loc><priority>0.8</priority></url>
+</urlset>"""
+    return xml, 200, {'Content-Type': 'application/xml'}
 
 if __name__ == '__main__':
     cert = os.environ.get('OMR_SSL_CERT')
