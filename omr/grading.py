@@ -1,10 +1,12 @@
-"""Grade computation driven by school-configurable settings (Admin > System Settings).
-Default = plain percentage with a configurable passing grade. NOTE: HFCFI's official transmutation/weights
-must be entered in System Settings; the defaults are placeholders and are not an official grading policy."""
+"""Grade computation. Every grade follows the formula the Course Admin sets for the course (Grading Method page):
+    grade = (score / items) x VALUE1 + VALUE2          default: VALUE1 = 40, VALUE2 = 60
+so with 40 and 60 a score of 0 gives 60 and a perfect score gives 100. VALUE1 + VALUE2 must be 100.
+VALUE1 = 100 and VALUE2 = 0 is the plain percentage. The passing grade is set in the settings (default 75)."""
 import json
 
 
 CATEGORIES = ('Quiz', 'Unit Test', 'Mock Exam', 'Exam')
+DEFAULT_MULT, DEFAULT_BASE = 40.0, 60.0     # Value 1 and Value 2 until the Course Admin changes them
 
 
 def course_grading(conn, course_id):
@@ -20,6 +22,18 @@ def course_grading(conn, course_id):
     w = {k: float(v) for k, v in (d.get('weights') or {}).items() if k in CATEGORIES and float(v) > 0}
     p = {k: float(v) for k, v in (d.get('passing') or {}).items() if k in CATEGORIES and k not in w}
     return {'weights': w, 'passing': p}
+
+
+def course_formula(conn, course_id):
+    """(value1, value2) of the course: grade = score / items x value1 + value2. Defaults 40 and 60."""
+    if not course_id: return DEFAULT_MULT, DEFAULT_BASE
+    r = conn.execute('SELECT value FROM settings WHERE key=?', (f'course_formula:{course_id}',)).fetchone()
+    try:
+        d = json.loads(r['value']) if r else {}
+        m, b = float(d['mult']), float(d['base'])
+        if m >= 0 and b >= 0: return m, b
+    except (ValueError, KeyError, TypeError): pass
+    return DEFAULT_MULT, DEFAULT_BASE
 
 
 def grades_released(conn, course_id):
@@ -39,9 +53,9 @@ def class_scopes(conn, course_id):
 
 def cfg(conn, course_id=None):
     rows = {r['key']: r['value'] for r in conn.execute('SELECT key,value FROM settings')}
-    # Grade computation is always the plain percentage now (no more System Admin choice / transmutation).
-    c = {'method': 'percentage', 'passing': float(rows.get('passing_grade', 75)),
-         'base': 60.0, 'weights': {}, 'cat_passing': {}, 'saved': False, 'released': grades_released(conn, course_id)}
+    mult, base = course_formula(conn, course_id)
+    c = {'method': 'percentage' if (mult, base) == (100.0, 0.0) else 'formula', 'passing': float(rows.get('passing_grade', 75)),
+         'mult': mult, 'base': base, 'weights': {}, 'cat_passing': {}, 'saved': False, 'released': grades_released(conn, course_id)}
     g = course_grading(conn, course_id)
     if g:
         c['saved'] = True; c['weights'] = g['weights']; c['cat_passing'] = g['passing']
@@ -56,7 +70,7 @@ def individual_cats(c):
 def grade_for(earned, total, c):
     if not total: return None
     pct = max(0.0, min(100.0, earned / total * 100.0))
-    return round(pct if c['method'] == 'percentage' else c['base'] + pct * (100 - c['base']) / 100.0, 2)
+    return round(pct * c['mult'] / 100.0 + c['base'], 2)
 
 
 def remarks_for(grade, c):
