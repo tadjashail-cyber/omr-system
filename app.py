@@ -10,7 +10,7 @@ from access import *
 try: from models import backup_db as _backup_db
 except ImportError: _backup_db = None
 from omr.generator import make_answer_sheet
-from omr.grading import cfg, grade_for, remarks_for, subject_grade, category_grades, course_grading, individual_cats, class_scopes, CATEGORIES
+from omr.grading import cfg, grade_for, remarks_for, subject_grade, category_grades, course_grading, course_formula, individual_cats, class_scopes, CATEGORIES
 from omr import layout as LAYOUT
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -1357,7 +1357,7 @@ def edit_key(eid):
         if ans is None: flash('Select exactly one answer for every item. The key was not saved because some items are missing.', 'error'); return redirect(url_for('edit_key', eid=eid))
         for i, x in enumerate(ans, 1): conn.execute('UPDATE answer_keys SET correct_answer=? WHERE exam_id=? AND item_no=?', (x, eid, i))
         # re-grade saved OMR results; DRAFT grade records follow, PUBLISHED ones are left untouched for explicit re-publish
-        c = cfg(conn)
+        c = cfg(conn, e['course_id'])
         for r in conn.execute('SELECT * FROM results WHERE exam_id=?', (eid,)).fetchall():
             sa = json.loads(r['answers_json'] or '[]'); sc = sum(1 for p, k in zip(sa, ans) if p and p == k); pct = round(sc / len(ans) * 100, 2)
             gr = grade_for(sc, len(ans), c)
@@ -1486,7 +1486,7 @@ def results():
     u = current_user()
     a = active_assignment(); rows = _decorate(_records(u, a, args=request.args))
     rel = bool(a) and [a['subject'], a['year_level'], a['class_set']] in class_scopes(db(), a['course_id'])
-    return render_template('results.html', rows=rows, students=visible_students(u, active=a), c=cfg(db()), args=request.args, class_released=rel)
+    return render_template('results.html', rows=rows, students=visible_students(u, active=a), c=cfg(db(), a['course_id'] if a else None), args=request.args, class_released=rel)
 
 
 def _form_record(f, a, u, rid=None):
@@ -1497,7 +1497,7 @@ def _form_record(f, a, u, rid=None):
     try: earned = float(f.get('earned')); total = float(f.get('total'))
     except (TypeError, ValueError): raise ValueError('Earned and total points must be numbers.')
     if total <= 0 or earned < 0 or earned > total: raise ValueError('Earned points must be between 0 and the total possible points.')
-    c = cfg(conn); gr = grade_for(earned, total, c)
+    c = cfg(conn, s['course_id']); gr = grade_for(earned, total, c)
     return dict(student_id=sid, course_id=s['course_id'], year_level=s['year_level'], class_set=s['class_set'], subject=_subject_value(a, f), subject_code=(a['subject_code'] if (a['subject'] or '') not in ('*', 'ALL') else None), activity_name=name, activity_type=typ,
                 record_date=f.get('record_date') or datetime.now().strftime('%Y-%m-%d'), earned=earned, total=total, computed_grade=gr, remarks=f.get('remarks', '').strip() or remarks_for(gr, c))
 
@@ -1516,7 +1516,7 @@ def record_form(rid=None):
         act = request.form.get('action', 'draft')
         try:
             d = _form_record(request.form, a, u); preview = d['computed_grade']
-            if act == 'calculate': flash(f'Computed grade: {preview}', 'info'); return render_template('record_form.html', rec=dict(request.form), rid=rid, students=visible_students(u, active=a), c=cfg(conn), preview=preview)
+            if act == 'calculate': flash(f'Computed grade: {preview}', 'info'); return render_template('record_form.html', rec=dict(request.form), rid=rid, students=visible_students(u, active=a), c=cfg(conn, a['course_id'] if a else None), preview=preview)
             if act == 'publish' and request.form.get('confirm_publish') != 'yes': raise ValueError('Tick the confirmation box before publishing.')
             status = 'published' if act == 'publish' else 'draft'; now = datetime.now().isoformat()
             if rid:
@@ -1527,7 +1527,7 @@ def record_form(rid=None):
                              (d['student_id'], u['id'], d['course_id'], d['year_level'], d['class_set'], d['subject'], d['subject_code'], d['activity_name'], d['activity_type'], d['record_date'], d['earned'], d['total'], d['computed_grade'], d['remarks'], status, now, now, now if status == 'published' else None))
             conn.commit(); flash('Record published.' if status == 'published' else 'Saved as draft (private to teachers).', 'success'); return redirect(url_for('results'))
         except ValueError as e: flash(str(e), 'error'); rec = dict(request.form)
-    return render_template('record_form.html', rec=rec, rid=rid, students=visible_students(u, active=a), c=cfg(conn), preview=preview)
+    return render_template('record_form.html', rec=rec, rid=rid, students=visible_students(u, active=a), c=cfg(conn, a['course_id'] if a else None), preview=preview)
 
 
 @app.route('/records/publish', methods=['POST'])
@@ -1617,6 +1617,7 @@ def grading_method():
         try: cur['method'] = (json.loads(_r['value']).get('method') if _r else None) or ('weighted' if cur['weights'] else 'individual')
         except (ValueError, AttributeError): cur['method'] = 'weighted' if cur['weights'] else 'individual'
     pass_pct = '%g' % passing_settings(conn, u['course_id'])['default']       # passing % for examination results (PASSED / FAILED)
+    fm1, fm2 = (('%g' % v) for v in course_formula(conn, u['course_id']))
     if request.method == 'POST':
         f = request.form; weights = {}; passing = {}
 
@@ -1647,16 +1648,26 @@ def grading_method():
                 try: ep_new = float(raw)
                 except ValueError: raise ValueError('Passing percentage must be a number.')
                 if not 0 <= ep_new <= 100: raise ValueError('Passing percentage must be between 0 and 100.')
+            fnew = None
+            if 'f_mult' in f:              # grade formula: score / items x Value 1 + Value 2
+                try: m_, b_ = float((f.get('f_mult') or '').strip()), float((f.get('f_base') or '').strip())
+                except ValueError: raise ValueError('Value 1 and Value 2 must be numbers.')
+                if m_ < 0 or b_ < 0: raise ValueError('Value 1 and Value 2 cannot be negative.')
+                if abs(m_ + b_ - 100) > 0.001: raise ValueError(f'Value 1 + Value 2 must be 100 so that a perfect score gives 100 (now {m_ + b_:g}).')
+                fnew = {'mult': m_, 'base': b_}
             if mode:       # a method was picked (radio); saving only the passing % must not touch the grading method
                 conn.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                              (f"course_grading:{u['course_id']}", json.dumps({'method': mode, 'weights': weights, 'passing': passing})))
             if ep_new is not None:
                 conn.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                              (f"exam_passing:{u['course_id']}", json.dumps({'default': ep_new})))
+            if fnew is not None:
+                conn.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                             (f"course_formula:{u['course_id']}", json.dumps(fnew)))
             conn.commit(); flash('Grading method saved.', 'success')
             return redirect(url_for('subject_summary'))
-        except ValueError as e: flash(str(e), 'error'); cur = {'method': f.get('gm_mode', ''), 'weights': {k: f.get('w_' + k, '') for k in CATEGORIES}, 'passing': {k: f.get('p_' + k, '') for k in CATEGORIES}}; pass_pct = f.get('ep_default', pass_pct)
-    return render_template('grading_method.html', cur=cur, categories=CATEGORIES, pass_pct=pass_pct)
+        except ValueError as e: flash(str(e), 'error'); cur = {'method': f.get('gm_mode', ''), 'weights': {k: f.get('w_' + k, '') for k in CATEGORIES}, 'passing': {k: f.get('p_' + k, '') for k in CATEGORIES}}; pass_pct = f.get('ep_default', pass_pct); fm1, fm2 = f.get('f_mult', fm1), f.get('f_base', fm2)
+    return render_template('grading_method.html', cur=cur, categories=CATEGORIES, pass_pct=pass_pct, fm1=fm1, fm2=fm2)
 
 
 EXPORT_KINDS = {'teachers': 'Teachers', 'students': 'Students', 'exams': 'Examinations', 'records': 'Academic Records', 'grades': 'Subject Grades'}
@@ -1815,7 +1826,7 @@ def grade_calculator():
     studs = visible_students(u, a); by = {x['id']: x for x in studs}
     ids = [i for i in dict.fromkeys(int(x) for x in f.getlist('ids') if x.isdigit()) if i in by]
     stage = f.get('stage', 'pick'); rows = []; err = None
-    passing = float(cfg(conn, a['course_id'])['passing'])
+    gcfg = cfg(conn, a['course_id']); passing = float(gcfg['passing'])
     if not weights: err = 'The Course Admin has not set the grading method (category weights) yet. Ask your Course Admin to save it under Subject Grades → Grading Method.'
     elif not subj: err = 'Choose the subject first.' if subjs else None
     if stage in ('calculate', 'save') and ids and not err:
@@ -1828,6 +1839,7 @@ def grade_calculator():
             try: ex = _calc_extras(f, sid)
             except ValueError as e: err = f'{by[sid]["full_name"]}: {e}'; rows = []; break
             g, notes = final_grade(cat_pct, weights, [(e_, t_, w_) for _n, e_, t_, w_ in ex])
+            g = grade_for(g, 100, gcfg)      # same conversion as every other grade (Value 1 and Value 2 of the course)
             rows.append({'s': by[sid], 'cat': cat_pct, 'extras': ex, 'grade': g, 'notes': notes, 'result': 'PASSED' if g >= passing else 'FAILED'})
         if stage == 'save' and rows and not err:
             now = datetime.now().isoformat(); code = a['subject_code'] if (a['subject'] or '') not in ('*', 'ALL') else None
@@ -1848,7 +1860,7 @@ def grade_calculator():
     if stage == 'calculate':
         for r in rows: r['raw'] = None
     saved = conn.execute('SELECT c.*, s.full_name, s.student_code FROM calc_grades c JOIN students s ON s.id=c.student_id WHERE c.teacher_id=? AND c.course_id=? AND c.year_level=? AND c.class_set=? ORDER BY s.full_name', (u['id'], a['course_id'], a['year_level'], a['class_set'])).fetchall()
-    return render_template('grade_calculator.html', studs=studs, ids=ids, rows=rows, weights=weights, err=err, subj=subj, subjs=subjs, saved=saved, passing=passing, cats=EXAM_CATS, stage=stage)
+    return render_template('grade_calculator.html', studs=studs, ids=ids, rows=rows, weights=weights, err=err, subj=subj, subjs=subjs, saved=saved, passing=passing, cats=EXAM_CATS, stage=stage, gf=gcfg)
 
 
 @app.route('/grade-calculator/<int:cid>/delete', methods=['POST'])
