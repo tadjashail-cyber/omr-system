@@ -275,3 +275,59 @@ input.mono{text-transform:uppercase}
 .ye-del{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.ye-del input{width:130px;margin:0}
 .sy-start summary{list-style:none;cursor:pointer;display:inline-flex}.sy-start summary::-webkit-details-marker{display:none}
 .key-q.wide{grid-column:1/-1}
+
+/* ---- Phone layout (screens 600px and below; desktop unchanged) ---- */
+.tabbar{display:none}
+@media(max-width:600px){
+  .main{padding:14px 12px}
+  .panel,.notice{padding:14px;border-radius:14px}
+  h1{font-size:21px}h2{font-size:16px}
+  /* welcome banner: smaller */
+  .hero{padding:14px;gap:12px;border-radius:14px}
+  .hero-seal{width:44px;height:44px}
+  .hero h1{font-size:17px;line-height:1.3}.hero p{font-size:13px}
+  /* numbers: two tidy tiles per row */
+  .stats{grid-template-columns:1fr 1fr;gap:8px}
+  .stats .stat{padding:10px;gap:8px;margin:0}
+  .stats .stat-ic{width:34px;height:34px;font-size:18px}
+  .stats .stat strong{font-size:20px}
+  /* shortcuts: big 2x2 buttons, title only */
+  .quick-grid{grid-template-columns:1fr 1fr;gap:8px}
+  .quick-grid .quick{margin:0;padding:14px 10px;text-align:center}
+  .quick-grid .quick b{flex-direction:column;gap:6px;font-size:14px;line-height:1.3}
+  .quick-grid .quick b svg.i{font-size:26px}
+  .quick-grid .quick>span{display:none}
+  /* Recent examinations: one card per exam */
+  .quick-grid~.panel table:has(th:nth-child(5)){min-width:0}
+  .quick-grid~.panel table:has(th:nth-child(5)) thead{display:none}
+  .quick-grid~.panel table:has(th:nth-child(5)) :is(tbody,tr,td){display:block;width:100%}
+  .quick-grid~.panel table:has(th:nth-child(5)) tr{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+  .quick-grid~.panel table:has(th:nth-child(5)) td{border:0;padding:2px 0}
+  .quick-grid~.panel table:has(th:nth-child(5)) td:nth-child(2)::before{content:"Year / Set: ";color:var(--muted)}
+  .quick-grid~.panel table:has(th:nth-child(5)) td:nth-child(3)::before{content:"Items: ";color:var(--muted)}
+  /* bottom menu for teachers */
+  .tabbar{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:25;background:#fff;border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px))}
+  .tabbar>*{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;background:none;border:0;border-radius:10px;padding:0;color:var(--muted);font:600 11px/1.2 'Inter',sans-serif;text-decoration:none}
+  .tabbar svg.i,.tabbar i{font-size:22px;font-style:normal;line-height:1}
+  .tabbar .on{color:var(--blue);background:var(--sky)}
+  body:has(.tabbar) .main{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+  body:has(.tabbar) .bar{bottom:calc(61px + env(safe-area-inset-bottom,0px))}
+}
+@media print{.tabbar{display:none!important}}
+
+/* menu button on the left, the same side the menu slides out from */
+.topbar .burger{order:-1}
+.topbar{justify-content:flex-start;gap:12px}
+
+/* dashboard number boxes can be pressed; they look the same as before */
+a.stat{text-decoration:none;color:inherit}
+@media(max-width:600px){.stats .stat:last-child:nth-child(odd){grid-column:1/-1}}
+
+/* phone: empty lists fit the screen; year-level boxes stay compact until ticked */
+@media(max-width:600px){
+  .table-wrap table:has(.empty-state){min-width:0}
+  .table-wrap table:has(.empty-state) thead{display:none}
+  .table-wrap table:has(.empty-state) :is(tbody,tr,td){display:block;width:100%;border:0}
+  fieldset.ap-year:not(:has(>legend input:checked)){border:0!important;padding:0!important}
+  table.cards td.act details form{min-width:0!important}
+}
