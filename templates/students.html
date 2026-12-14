@@ -93,7 +93,7 @@
   <script>document.getElementById('pick-all')?.addEventListener('change',e=>document.querySelectorAll('input.pick-s').forEach(c=>c.checked=e.target.checked));</script>
   {% endif %}
   <div class="table-wrap">
-    <table>
+    <table class="cards">
       <thead>
         <tr>
           {% if me.role == 'teacher' %}<th></th>{% endif %}
@@ -109,14 +109,14 @@
       <tbody>
         {% for student in rows %}
         <tr>
-          {% if me.role == 'teacher' %}<td><input type="checkbox" class="pick-s" name="ids" value="{{ student.id }}" form="promote-form" aria-label="Select {{ student.full_name }}"></td>{% endif %}
-          <td><b>{{ student.student_code }}</b></td>
-          <td>{{ student.full_name }}{% if student.self_registered %}<small><span class="pill ok">self-registered</span></small>{% endif %}{% if school_year and student.school_year != school_year %} <small><span class="pill warn" title="Has not registered again for School Year {{ school_year }}">not re-registered</span></small>{% endif %}</td>
-          <td>{% if student.email %}{{ student.email }}{% else %}<span class="pill">no email yet</span>{% endif %}</td>
-          {% if me.role != 'teacher' %}<td>{{ cn.get(student.course_id, '—') }}</td>{% endif %}
-          <td>{% if student.year_level %}{{ student.year_level }}{% else %}<span class="pill warn">not placed</span>{% endif %}</td>
-          <td>{{ student.class_set or '—' }}</td>
-          <td>
+          {% if me.role == 'teacher' %}<td class="pick"><input type="checkbox" class="pick-s" name="ids" value="{{ student.id }}" form="promote-form" aria-label="Select {{ student.full_name }}"></td>{% endif %}
+          <td data-label="Student ID"><b>{{ student.student_code }}</b></td>
+          <td data-label="Name">{{ student.full_name }}{% if student.self_registered %}<small><span class="pill ok">self-registered</span></small>{% endif %}{% if school_year and student.school_year != school_year %} <small><span class="pill warn" title="Has not registered again for School Year {{ school_year }}">not re-registered</span></small>{% endif %}</td>
+          <td data-label="Email" style="overflow-wrap:anywhere">{% if student.email %}{{ student.email }}{% else %}<span class="pill">no email yet</span>{% endif %}</td>
+          {% if me.role != 'teacher' %}<td data-label="Course">{{ cn.get(student.course_id, '—') }}</td>{% endif %}
+          <td data-label="Year Level">{% if student.year_level %}{{ student.year_level }}{% else %}<span class="pill warn">not placed</span>{% endif %}</td>
+          <td data-label="Class Set">{{ student.class_set or '—' }}</td>
+          <td class="act">
             <details>
               <summary class="btn small">Edit</summary>
               <form method="post" action="{{ url_for('edit_student', sid=student.id) }}" class="form-grid" style="min-width:250px">
