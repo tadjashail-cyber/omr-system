@@ -44,3 +44,10 @@ document.addEventListener('click', e => {
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(i.value).then(done, () => { i.select(); document.execCommand('copy'); done(); });
   else { i.select(); document.execCommand('copy'); done(); }
 });
+
+// phone cards: copy each column heading onto its cells (used by style.css on small screens only)
+document.querySelectorAll('table[data-phone-cards]').forEach(t => {
+  const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+  t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i] && !td.hasAttribute('colspan')) td.dataset.label = heads[i]; }));
+  t.classList.add('cards');
+});
