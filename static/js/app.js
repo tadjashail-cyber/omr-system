@@ -51,3 +51,10 @@ document.querySelectorAll('table[data-phone-cards]').forEach(t => {
   t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i] && !td.hasAttribute('colspan')) td.dataset.label = heads[i]; }));
   t.classList.add('cards');
 });
+
+// Device-aware wording: say "phone" only when the page is actually opened on a phone/tablet (laptops see neutral text).
+(() => {
+  const isPhone = (navigator.userAgentData && navigator.userAgentData.mobile) ||
+                  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  if (isPhone) document.querySelectorAll('[data-phone-text]').forEach(el => { el.textContent = el.dataset.phoneText; });
+})();
