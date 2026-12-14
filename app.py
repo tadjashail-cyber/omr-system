@@ -725,6 +725,42 @@ def visible_exams(u, active=None):
     return rows
 
 
+def _dash_results(u, a):
+    """Read-only numbers for the dashboard charts. Uses the same records the Results page shows this user."""
+    rows = _records(u, a)
+    scored = [r for r in rows if r['total']]
+    if not scored: return None
+    avg = sum((r['earned'] or 0) / r['total'] * 100.0 for r in scored) / len(scored)
+    pub = [r for r in rows if r['status'] == 'published']
+    passed = sum(1 for r in pub if (r['remarks'] or '').strip().lower().startswith('pass'))
+    failed = sum(1 for r in pub if (r['remarks'] or '').strip().lower().startswith('fail'))
+    draft = sum(1 for r in rows if r['status'] == 'draft')
+    total = len(rows); circ = 238.76; segs = []; used = 0.0
+    for label, n, color in (('Passed', passed, '#14804a'), ('Failed', failed, '#b42318'), ('Draft', draft, '#e8a317')):
+        if not n: continue
+        segs.append({'label': label, 'count': n, 'pct': round(n * 100.0 / total), 'color': color, 'dash': round(circ * n / total, 2), 'off': round(-used, 2)})
+        used += circ * n / total
+    def mean(rs): return sum((r['earned'] or 0) / r['total'] * 100.0 for r in rs) / len(rs)
+    bars = []
+    if u['role'] == 'teacher':
+        title = 'Average score per exam'; groups = {}
+        for r in rows:                                   # newest first; keep the 6 most recent exams, shown oldest to newest
+            if r['total']: groups.setdefault(r['activity_name'], []).append(r)
+        for name, rs in list(groups.items())[:6][::-1]: bars.append((name, mean(rs)))
+    elif u['role'] == 'admin':
+        title = 'Average score per year level'; groups = {}
+        for r in scored: groups.setdefault(r['year_level'] or 'Other', []).append(r)
+        for name in sorted(groups, key=lambda k: YEARS.index(k) if k in YEARS else 99): bars.append((name, mean(groups[name])))
+    else:
+        title = 'Average score per course'; groups = {}
+        names = {c['id']: (c['code'] or c['name']) for c in db().execute('SELECT id,name,code FROM courses').fetchall()}
+        for r in scored: groups.setdefault(names.get(r['course_id'], 'Course'), []).append(r)
+        for name in sorted(groups)[:8]: bars.append((name, mean(groups[name])))
+    return {'avg': round(avg), 'total': total, 'passed': passed, 'failed': failed, 'draft': draft,
+            'pass_rate': round(passed * 100.0 / (passed + failed)) if (passed + failed) else None, 'segs': segs,
+            'bar_title': title, 'bars': [{'label': (n if len(n) <= 9 else n[:8] + '…'), 'full': n, 'value': round(v)} for n, v in bars]}
+
+
 @app.route('/dashboard')
 @login_required
 def dashboard():
@@ -755,7 +791,7 @@ def dashboard():
         if not stats['Pending student approvals']: del stats['Pending student approvals']
         stats['Waiting for a class'] = len(unplaced_students(u))
         if not stats['Waiting for a class']: del stats['Waiting for a class']
-    return render_template('dashboard.html', stats=stats, recent=recent, course_rows=course_rows)
+    return render_template('dashboard.html', stats=stats, recent=recent, course_rows=course_rows, res=_dash_results(u, a))
 
 
 # ---- approvals ---------------------------------------------------------------
