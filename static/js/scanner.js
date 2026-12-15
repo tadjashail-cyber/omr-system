@@ -13,11 +13,63 @@ async function api(url, body, form) {
 const note = (msg, cls = 'error') => { $('alerts').innerHTML = msg ? `<div class="alert ${cls}">${esc(msg)}</div>` : ''; if (msg) window.scrollTo({top: 0, behavior: 'smooth'}); };
 
 // ---------- camera ----------
-let track = null, torchOn = false;
+let track = null, torchOn = false, forceCam = '', openSeq = 0;
+const MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);   // phones keep the original simple camera behavior
 function setLive(on) {
   $('cam').classList.toggle('live', on); document.body.style.overflow = on ? 'hidden' : '';
 }
-async function openCamera() {
+const savedCam = () => { try { return localStorage.getItem('omrCam') || ''; } catch (e) { return ''; } };
+const saveCam = id => { try { id ? localStorage.setItem('omrCam', id) : localStorage.removeItem('omrCam'); } catch (e) {} };
+// getUserMedia with a timeout, so a dead/virtual camera can never leave the scanner hanging
+function gum(video, ms = 8000) {
+  return new Promise((res, rej) => {
+    let done = false;
+    const t = setTimeout(() => { done = true; rej(Object.assign(new Error('timeout'), {name: 'TimeoutError'})); }, ms);
+    navigator.mediaDevices.getUserMedia({video, audio: false}).then(s => {
+      if (done) { s.getTracks().forEach(x => x.stop()); return; }
+      done = true; clearTimeout(t); res(s);
+    }, e => { if (done) return; done = true; clearTimeout(t); rej(e); });
+  });
+}
+const waitFrames = (v, ms = 4000) => new Promise((res, rej) => {
+  const t0 = Date.now();
+  (function chk() { if (v.videoWidth > 0 && v.readyState >= 2) return res(); if (Date.now() - t0 > ms) return rej(Object.assign(new Error('no frames'), {name: 'TimeoutError'})); setTimeout(chk, 150); })();
+});
+async function openCameraDesktop() {
+  const my = ++openSeq;
+  note(''); $('camMsg').innerHTML = ''; stopCamera(); closeCamList();
+  if (!navigator.mediaDevices?.getUserMedia) { $('camMsg').innerHTML = '<div class="alert error">Camera access is blocked because this page is not using a secure HTTPS address. Do not change Chrome Flags. Ask the system administrator to finish the one-time HTTPS certificate setup, then reopen the secure school link. You may use the gallery backup below for now.</div>'; return; }
+  let st = null;
+  try {
+    const size = {width: {ideal: 3264}, height: {ideal: 2448}};
+    const pref = forceCam || savedCam();
+    if (pref) {
+      try { st = await gum({deviceId: {exact: pref}, ...size}); }
+      catch (e) { st = null; if (forceCam) throw e; }   // a camera the user picked is never silently replaced
+    }
+    if (!st) {
+      try { st = await gum({facingMode: {ideal: 'environment'}, ...size}); }
+      catch (e) { if (e.name === 'OverconstrainedError') st = await gum({facingMode: {ideal: 'environment'}}); else throw e; }
+    }
+    if (my !== openSeq) { st.getTracks().forEach(t => t.stop()); return; }   // a newer choice was made meanwhile
+    stream = st; track = st.getVideoTracks()[0];
+    const v = $('video'); v.srcObject = st; await Promise.race([v.play(), new Promise(r => setTimeout(r, 3000))]); await waitFrames(v);
+    if (my !== openSeq) return;
+    $('shot').classList.add('hide'); v.classList.remove('hide'); $('guide').classList.remove('hide'); $('camTip').classList.remove('hide');
+    ['btnOpen', 'btnRetakeShot', 'btnContinue'].forEach(i => $(i).classList.add('hide')); $('btnShot').classList.remove('hide');
+    setLive(true); tuneCamera();
+    checkBlack(v, my);
+  } catch (e) {
+    if (my !== openSeq) { st?.getTracks().forEach(t => t.stop()); return; }
+    stopCamera(); setLive(false);
+    const m = ({NotAllowedError: 'Camera permission was not allowed. Allow Camera once for this secure school website, then tap Start Scan again.', NotFoundError: 'No camera was found on this device. Choose another camera below.', NotReadableError: 'This camera is busy or not available. Choose another camera below.', TimeoutError: 'This camera is not responding (no picture). Choose another camera below.', OverconstrainedError: 'The requested camera mode is not supported. Choose another camera below.'})[e.name] || ('Could not open the camera: ' + e.message);
+    $('camMsg').innerHTML = `<div class="alert error">${esc(m)}</div>`;
+    $('btnOpen').classList.remove('hide');
+    if (e.name !== 'NotAllowedError') openCamList();
+  }
+}
+// phones: the original, unchanged way of opening the camera
+async function openCameraMobile() {
   note(''); $('camMsg').innerHTML = ''; stopCamera();
   if (!navigator.mediaDevices?.getUserMedia) { $('camMsg').innerHTML = '<div class="alert error">Camera access is blocked because this page is not using a secure HTTPS address. Do not change Chrome Flags. Ask the system administrator to finish the one-time HTTPS certificate setup, then reopen the secure school link. You may use the gallery backup below for now.</div>'; return; }
   try {
@@ -30,13 +82,26 @@ async function openCamera() {
     const v = $('video'); v.srcObject = stream; await v.play();
     $('shot').classList.add('hide'); v.classList.remove('hide'); $('guide').classList.remove('hide'); $('camTip').classList.remove('hide');
     ['btnOpen', 'btnRetakeShot', 'btnContinue'].forEach(i => $(i).classList.add('hide')); $('btnShot').classList.remove('hide');
-    setLive(true); tuneCamera(); fillCamList();
+    setLive(true); tuneCamera();
   } catch (e) {
     stopCamera(); setLive(false);
     const m = {NotAllowedError: 'Camera permission was not allowed. Allow Camera once for this secure school website, then tap Start Scan again.', NotFoundError: 'No camera was found on this device.', NotReadableError: 'The camera is busy in another app. Close it and try again.', OverconstrainedError: 'The requested camera mode is not supported.'}[e.name] || ('Could not open the camera: ' + e.message);
     $('camMsg').innerHTML = `<div class="alert error">${esc(m)}</div>`;
     $('btnOpen').classList.remove('hide');
   }
+}
+const openCamera = () => MOBILE ? openCameraMobile() : openCameraDesktop();
+// if the picture stays completely black, tell the person and open the camera list
+function checkBlack(v, my) {
+  setTimeout(() => {
+    if (my !== openSeq || !stream) return;
+    try {
+      const c = document.createElement('canvas'); c.width = 32; c.height = 24; const x = c.getContext('2d');
+      x.drawImage(v, 0, 0, 32, 24); const d = x.getImageData(0, 0, 32, 24).data; let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+      if (sum / (d.length / 4) / 3 < 2) { $('camTip').textContent = 'Black screen? Tap the 🔄 button to choose another camera.'; }
+    } catch (e) {}
+  }, 2500);
 }
 // continuous autofocus + flashlight button (only where the phone/browser supports them)
 async function tuneCamera() {
@@ -57,27 +122,45 @@ async function tapFocus() {
     if (cap.focusMode?.includes('single-shot')) { await track.applyConstraints({advanced: [{focusMode: 'single-shot'}]}); setTimeout(() => { if (cap.focusMode.includes('continuous')) track?.applyConstraints({advanced: [{focusMode: 'continuous'}]}).catch(() => {}); }, 1500); }
   } catch (e) {}
 }
-// camera picker (laptop/desktop only, shown when more than one camera is found)
-const savedCam = () => { try { return localStorage.getItem('omrCam') || ''; } catch (e) { return ''; } };
-async function fillCamList() {
-  const sel = $('camSel'); if (!sel) return;
-  try {
-    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
-    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    if (mobile || cams.length < 2) { sel.classList.add('hide'); return; }
-    const now = track?.getSettings?.().deviceId;
-    sel.innerHTML = cams.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Camera ' + (i + 1))}</option>`).join('');
-    if (now) sel.value = now;
-    sel.classList.remove('hide');
-  } catch (e) {}
+// ---- camera list: always available (live view 🔄 button, "Change camera" button, and after any camera error) ----
+function closeCamList() { $('camListModal')?.remove(); }
+async function openCamList() {
+  closeCamList();
+  const m = document.createElement('div'); m.id = 'camListModal';
+  m.style.cssText = 'position:fixed;inset:0;z-index:400;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px';
+  m.innerHTML = '<div style="background:#fff;color:#111;border-radius:14px;max-width:460px;width:100%;max-height:85vh;overflow:auto;padding:16px"><h3 style="margin:0 0 4px">Choose a camera</h3><div class="muted" style="margin-bottom:10px">Tap a camera to use it. You can change it again any time.</div><div id="camListBody">Looking for cameras…</div></div>';
+  m.addEventListener('click', e => { if (e.target === m) closeCamList(); });
+  document.body.appendChild(m);
+  await fillCamList();
 }
-function stopCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; track = null; torchOn = false; }
+async function fillCamList() {
+  const body = $('camListBody'); if (!body) return;
+  let cams = [];
+  try {
+    cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    if (cams.length && cams.every(d => !d.label) && !stream) {   // names stay hidden until a camera was allowed once
+      try { (await gum({}, 4000)).getTracks().forEach(t => t.stop()); cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) {}
+    }
+  } catch (e) {}
+  if (!$('camListBody')) return;
+  const cur = track?.getSettings?.().deviceId || forceCam || savedCam();
+  const btn = 'display:block;width:100%;text-align:left;margin:6px 0;padding:12px;border:1px solid #cfd8e6;border-radius:10px;background:#f6f9ff;font-size:15px;cursor:pointer';
+  body.innerHTML = (cams.length
+    ? cams.map((d, i) => `<button type="button" data-id="${esc(d.deviceId)}" style="${btn}${d.deviceId === cur ? ';border-color:#0b5cab;background:#e3f0ff' : ''}">📷 ${esc(d.label || 'Camera ' + (i + 1))}${d.deviceId === cur ? ' <small>(current)</small>' : ''}</button>`).join('')
+    : '<div class="alert error">No camera was found. Plug in or enable a camera, then tap Refresh.</div>')
+    + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn" id="camListRefresh">Refresh list</button><button type="button" class="btn" id="camListReset">Reset saved camera</button><button type="button" class="btn" id="camListClose">Cancel</button></div>`;
+  body.querySelectorAll('button[data-id]').forEach(b => b.onclick = () => { forceCam = b.dataset.id; saveCam(forceCam); openCamera(); });
+  $('camListRefresh').onclick = fillCamList;
+  $('camListReset').onclick = () => { forceCam = ''; saveCam(''); openCamera(); };
+  $('camListClose').onclick = closeCamList;
+}
+function stopCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; track = null; torchOn = false; if (!MOBILE) { try { $('video').srcObject = null; } catch (e) {} } }
 function closeCamera() {
-  stopCamera(); setLive(false);
+  if (!MOBILE) openSeq++; stopCamera(); setLive(false);
   $('video').classList.add('hide'); $('guide').classList.add('hide'); $('camTip').classList.add('hide'); $('btnShot').classList.add('hide'); $('btnOpen').classList.remove('hide');
 }
-if ($('camSel')) $('camSel').onchange = () => { try { localStorage.setItem('omrCam', $('camSel').value); } catch (e) {} openCamera(); };
-navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (stream) fillCamList(); });
+['btnCams', 'btnChangeCam'].forEach(id => { const b = $(id); if (!b) return; if (MOBILE) b.classList.add('hide'); else b.onclick = openCamList; });
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if ($('camListBody')) fillCamList(); });
 // Capture: try a full-resolution still (ImageCapture) and fall back to the video frame.
 async function grabStill(v) {
   const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
