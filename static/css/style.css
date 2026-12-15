@@ -362,3 +362,12 @@ a.stat{text-decoration:none;color:inherit}
   .rs-track{height:110px}
 }
 .quick b em.lbl{font-style:normal}
+
+/* ---- Phones: tables never need sideways scrolling ---- */
+@media(max-width:600px){
+  table.compact,.rec-table{min-width:0}
+  table.compact td,table.compact th,.rec-table td,.rec-table th{padding:8px 6px;font-size:13px;overflow-wrap:break-word}
+  table.compact th{font-size:11px;letter-spacing:0}
+  table.compact .pill,.rec-table .pill{white-space:nowrap}
+  table.compact .btn,.rec-table .btn{padding:6px 9px;font-size:12px}
+}
