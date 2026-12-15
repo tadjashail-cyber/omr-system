@@ -58,3 +58,16 @@ document.querySelectorAll('table[data-phone-cards]').forEach(t => {
                   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
   if (isPhone) document.querySelectorAll('[data-phone-text]').forEach(el => { el.textContent = el.dataset.phoneText; });
 })();
+
+// phone: no sideways scrolling. Wide tables (5+ columns) become cards; narrow ones are squeezed to fit (style.css uses these classes on phones only).
+document.querySelectorAll('table').forEach(t => {
+  if (t.classList.contains('cards') || t.classList.contains('stack')) return;
+  const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+  const longWord = [...t.querySelectorAll('td')].some(td => td.textContent.split(/\s+/).some(w => w.length > 18));   // e.g. a long email
+  if ((heads.length >= 5 || (longWord && heads.length)) && !t.matches('.quick-grid ~ .panel table')) {
+    t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i] && !td.hasAttribute('colspan')) td.dataset.label = heads[i]; }));
+    t.classList.add('cards');
+  } else if (!t.matches('.quick-grid ~ .panel table')) {
+    t.classList.add('compact');
+  }
+});
