@@ -1,4 +1,10 @@
-{% extends 'base.html' %}{% block content %}
+{% extends 'base.html' %}{% block content %}\n<style>
+/* Hide camera-selection controls on phone-sized screens. */
+@media (max-width: 768px) {
+  #btnCams, #btnChangeCam { display: none !important; }
+}
+</style>
+
 <div class="page-head"><div><div class="eyebrow">LIVE CAMERA SCANNER</div><h1>{{ exam|sl }}</h1><p class="muted">{{ exam.year_level }} / {{ exam.class_set }} · {{ exam.item_count }} items · {{ pages }} page{{ 's' if pages>1 }}</p></div><a class="btn" href="{{ url_for('scan') }}">Change exam</a></div>
 <div id="alerts"></div>
 <section class="panel" id="camPanel">
@@ -11,4 +17,13 @@
 </section>
 <section id="review" class="hide"></section>
 {% endblock %}
-{% block scripts %}<script>window.OMR={examId:{{ exam.id }},items:{{ exam.item_count }},pages:{{ pages }}};</script><script src="{{ url_for('static',filename='js/scanner.js') }}"></script>{% endblock %}
+{% block scripts %}<script>
+(function () {
+  var isPhone = (navigator.userAgentData && navigator.userAgentData.mobile) ||
+    /Android|iPhone|iPod|Mobile/i.test(navigator.userAgent);
+  if (isPhone) {
+    document.getElementById('btnCams')?.style.setProperty('display', 'none', 'important');
+    document.getElementById('btnChangeCam')?.style.setProperty('display', 'none', 'important');
+  }
+})();
+window.OMR={examId:{{ exam.id }},items:{{ exam.item_count }},pages:{{ pages }}};</script><script src="{{ url_for('static',filename='js/scanner.js') }}"></script>{% endblock %}
