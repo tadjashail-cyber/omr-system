@@ -371,3 +371,10 @@ a.stat{text-decoration:none;color:inherit}
   table.compact .pill,.rec-table .pill{white-space:nowrap}
   table.compact .btn,.rec-table .btn{padding:6px 9px;font-size:12px}
 }
+
+/* ---- Large phones turned sideways (601-700px): squeeze tables so they fit ---- */
+@media(min-width:601px) and (max-width:700px){
+  table,table.cards,table.compact,.rec-table{min-width:0}
+  td,th{padding:8px 6px;font-size:13px;overflow-wrap:break-word}
+  .pill{white-space:nowrap}
+}
