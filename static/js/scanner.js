@@ -22,13 +22,15 @@ async function openCamera() {
   if (!navigator.mediaDevices?.getUserMedia) { $('camMsg').innerHTML = '<div class="alert error">Camera access is blocked because this page is not using a secure HTTPS address. Do not change Chrome Flags. Ask the system administrator to finish the one-time HTTPS certificate setup, then reopen the secure school link. You may use the gallery backup below for now.</div>'; return; }
   try {
     const hi = {facingMode: {ideal: 'environment'}, width: {ideal: 3264}, height: {ideal: 2448}};
-    try { stream = await navigator.mediaDevices.getUserMedia({video: hi, audio: false}); }
+    const pref = ($('camSel') && $('camSel').value) || savedCam();
+    if (pref) { try { stream = await navigator.mediaDevices.getUserMedia({video: {deviceId: {exact: pref}, width: {ideal: 3264}, height: {ideal: 2448}}, audio: false}); } catch (e) { stream = null; } }
+    if (!stream) try { stream = await navigator.mediaDevices.getUserMedia({video: hi, audio: false}); }
     catch (e) { if (e.name === 'OverconstrainedError') stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}, audio: false}); else throw e; }
     track = stream.getVideoTracks()[0];
     const v = $('video'); v.srcObject = stream; await v.play();
     $('shot').classList.add('hide'); v.classList.remove('hide'); $('guide').classList.remove('hide'); $('camTip').classList.remove('hide');
     ['btnOpen', 'btnRetakeShot', 'btnContinue'].forEach(i => $(i).classList.add('hide')); $('btnShot').classList.remove('hide');
-    setLive(true); tuneCamera();
+    setLive(true); tuneCamera(); fillCamList();
   } catch (e) {
     stopCamera(); setLive(false);
     const m = {NotAllowedError: 'Camera permission was not allowed. Allow Camera once for this secure school website, then tap Start Scan again.', NotFoundError: 'No camera was found on this device.', NotReadableError: 'The camera is busy in another app. Close it and try again.', OverconstrainedError: 'The requested camera mode is not supported.'}[e.name] || ('Could not open the camera: ' + e.message);
@@ -55,11 +57,27 @@ async function tapFocus() {
     if (cap.focusMode?.includes('single-shot')) { await track.applyConstraints({advanced: [{focusMode: 'single-shot'}]}); setTimeout(() => { if (cap.focusMode.includes('continuous')) track?.applyConstraints({advanced: [{focusMode: 'continuous'}]}).catch(() => {}); }, 1500); }
   } catch (e) {}
 }
+// camera picker (laptop/desktop only, shown when more than one camera is found)
+const savedCam = () => { try { return localStorage.getItem('omrCam') || ''; } catch (e) { return ''; } };
+async function fillCamList() {
+  const sel = $('camSel'); if (!sel) return;
+  try {
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (mobile || cams.length < 2) { sel.classList.add('hide'); return; }
+    const now = track?.getSettings?.().deviceId;
+    sel.innerHTML = cams.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || 'Camera ' + (i + 1))}</option>`).join('');
+    if (now) sel.value = now;
+    sel.classList.remove('hide');
+  } catch (e) {}
+}
 function stopCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; track = null; torchOn = false; }
 function closeCamera() {
   stopCamera(); setLive(false);
   $('video').classList.add('hide'); $('guide').classList.add('hide'); $('camTip').classList.add('hide'); $('btnShot').classList.add('hide'); $('btnOpen').classList.remove('hide');
 }
+if ($('camSel')) $('camSel').onchange = () => { try { localStorage.setItem('omrCam', $('camSel').value); } catch (e) {} openCamera(); };
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (stream) fillCamList(); });
 // Capture: try a full-resolution still (ImageCapture) and fall back to the video frame.
 async function grabStill(v) {
   const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
