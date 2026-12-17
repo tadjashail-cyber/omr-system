@@ -378,3 +378,43 @@ a.stat{text-decoration:none;color:inherit}
   td,th{padding:8px 6px;font-size:13px;overflow-wrap:break-word}
   .pill{white-space:nowrap}
 }
+
+/* --- login animations (login.js) --- */
+@keyframes lg-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes lg-shake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(5px)}30%,50%,70%{transform:translateX(-9px)}40%,60%{transform:translateX(9px)}}
+@keyframes lg-jitter{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes lg-fall{0%{transform:none;opacity:1}15%{transform:translateY(-8px) rotate(calc(var(--r)*-.3))}100%{transform:translate(var(--x),170px) rotate(var(--r));opacity:0}}
+@keyframes lg-hop{0%,100%{transform:none}40%{transform:translateY(-10px) scale(1.3)}}
+@keyframes lg-pop{from{transform:translateY(-50%) scale(0)}to{transform:translateY(-50%) scale(1)}}
+@keyframes lg-draw{to{stroke-dashoffset:0}}
+@keyframes lg-drop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.login-box{animation:lg-rise .55s cubic-bezier(.2,.7,.2,1) both}
+#login-alerts .alert{animation:lg-drop .4s ease both}
+#captcha-slot label{animation:lg-drop .4s ease both}
+.login-form.shake{animation:lg-shake .55s cubic-bezier(.36,.07,.19,.97) both}
+.login-form .pw input{transition:border-color .25s,box-shadow .25s}
+.login-form .pw.is-bad input{border-color:var(--bad);box-shadow:0 0 0 4px #b4231822;background:#fff8f7}
+.login-form .pw.is-ok input{border-color:var(--ok);box-shadow:0 0 0 4px #14804a22;background:#f6fef9}
+.pw-ghost{color:transparent!important;caret-color:transparent!important;text-shadow:none!important}
+.login-form .pw.is-ok button[data-pw],.login-form .pw.is-bad button[data-pw]{visibility:hidden}
+.pw-dots{position:absolute;display:flex;align-items:center;pointer-events:none;white-space:pre;z-index:3;overflow:visible}
+.pw-dots span{display:inline-block;will-change:transform,opacity}
+.pw-dots.bad{color:var(--bad)}.pw-dots.ok{color:var(--ok)}
+.pw-dots.bad span{animation:lg-jitter .14s ease-in-out calc(var(--i)*20ms) 3}
+.pw-dots.bad.fall span{animation:lg-fall .8s cubic-bezier(.5,0,1,.6) calc(var(--i)*35ms) forwards}
+.pw-dots.ok span{animation:lg-hop .55s ease-in-out calc(var(--i)*60ms) 2}
+.pw-check{position:absolute;right:10px;top:calc(50% + 2.5px);width:30px;height:30px;border-radius:50%;background:var(--ok);display:grid;place-items:center;transform:translateY(-50%) scale(0);animation:lg-pop .45s cubic-bezier(.2,1.5,.4,1) .35s forwards;z-index:4}
+.pw-check .lg-tick,.btn.is-ok .lg-tick{stroke-dasharray:24;stroke-dashoffset:24;animation:lg-draw .35s ease-out .7s forwards}
+.btn.is-ok .lg-tick{animation-delay:.2s}
+.login-form .btn.primary.is-ok,.login-form .btn.primary.is-ok:hover{background:var(--ok);border-color:var(--ok);opacity:1}
+.login-form .btn.primary.is-loading,.login-form .btn.primary.is-ok{display:inline-flex;gap:10px}
+.login-form .btn.primary[disabled]{opacity:1;pointer-events:none}
+.login-form .btn.primary.is-loading{opacity:.85}
+.btn-spin{width:18px;height:18px;border:3px solid #ffffff55;border-top-color:#fff;border-radius:50%;animation:s .8s linear infinite}
+@media(prefers-reduced-motion:reduce){.login *,.login-box{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important}}
+
+/* --- send credentials by email --- */
+.cred-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+
+/* generated password: show exactly what gets copied (no forced capitals) */
+#cred-pw,.cred input.mono{text-transform:none}
