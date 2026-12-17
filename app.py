@@ -1066,6 +1066,21 @@ def promote_students():
     return redirect(url_for('students'))
 
 
+@app.route('/students/keep', methods=['POST'])
+@roles('teacher')
+def keep_students():
+    """Count the ticked students as registered for the current school year without changing their year level / set."""
+    u = current_user(); conn = db(); sy = current_sy(conn)
+    picked = {int(x) for x in request.form.getlist('ids') if x.isdigit()}
+    ids = [s['id'] for s in visible_students(u, active=active_assignment()) if s['id'] in picked and is_stale(s, sy) and not has_request(s)]
+    if ids:
+        conn.execute(f'UPDATE students SET school_year=? WHERE id {_in(ids)}', (sy, *ids)); conn.commit()
+        flash(f'{len(ids)} student(s) kept in the same year and registered for School Year {sy}.', 'success')
+    else:
+        flash('Tick at least one student who is not yet registered for this school year.', 'error')
+    return redirect(url_for('students'))
+
+
 @app.route('/students/<int:sid>/delete', methods=['POST'])
 @roles('admin', 'system_admin', 'teacher')
 def delete_student(sid):
