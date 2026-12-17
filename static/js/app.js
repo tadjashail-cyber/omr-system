@@ -71,3 +71,16 @@ document.querySelectorAll('table').forEach(t => {
     t.classList.add('compact');
   }
 });
+
+// Send new login details by email: data-mail="gmail" opens a Gmail compose window, data-mail="app" opens the device's mail app.
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-mail]'); if (!b) return;
+  const pw = document.querySelector(b.dataset.pw)?.value || '';
+  const subject = 'Your HFCFI OMR account login details';
+  const body = 'Hello,\n\nYour ' + b.dataset.role + ' account for the HFCFI OMR Examination Checking System is ready.\n\n' +
+    'Login page: ' + b.dataset.login + '\nEmail: ' + b.dataset.to + '\nPassword: ' + pw +
+    '\n\nPlease sign in, then change your password in Account Settings.\n\nThank you.';
+  const q = (k, v) => k + '=' + encodeURIComponent(v);
+  if (b.dataset.mail === 'gmail') window.open('https://mail.google.com/mail/?view=cm&fs=1&' + [q('to', b.dataset.to), q('su', subject), q('body', body)].join('&'), '_blank', 'noopener');
+  else location.href = 'mailto:' + encodeURIComponent(b.dataset.to) + '?' + [q('subject', subject), q('body', body)].join('&');
+});
