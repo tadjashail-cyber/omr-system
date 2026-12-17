@@ -43,7 +43,17 @@
 {% endif %}
 
 <section class="panel">
+  <h2>{{ icon('calendar') }} Choose school year to review</h2>
+  <p class="muted" style="margin-top:4px">Switch between school years as often as you like. Only deleting is permanent: once a student is deleted, they are gone from every school year.</p>
+  <div class="ye-actions" style="flex-wrap:wrap;gap:8px;margin-top:10px">
+    <a class="btn small {% if not view %}primary{% endif %}" href="{{ url_for('year_end', **dict(args, view='')) }}">Not re-registered for SY {{ sy }}</a>
+    {% for y in sy_options %}<a class="btn small {% if view == y %}primary{% endif %}" href="{{ url_for('year_end', **dict(args, view=y)) }}">SY {{ y }}{% if y == sy %} (current){% endif %}</a>{% endfor %}
+  </div>
+</section>
+
+<section class="panel">
   <form method="get" class="inline-form filter-row">
+    <input type="hidden" name="view" value="{{ view }}">
     {{ course_select() }}
     <label>Search<input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Name, Student ID or email"></label>
     <label>Year<select name="year"><option value="">All</option>{% for y in YEARS %}<option {% if args.get('year')==y %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
@@ -55,8 +65,13 @@
 <section class="panel">
   <div class="page-head">
     <div>
+      {% if view %}
+      <h2>Students whose last registration is SY {{ view }}{% if view == sy %} (current){% endif %}</h2>
+      <p class="muted">{{ rows|length }} student(s).{% if view != sy %} These have not registered for SY {{ sy }}.{% endif %} Export the list first if you need a copy.</p>
+      {% else %}
       <h2>Not re-registered for SY {{ sy }}</h2>
       <p class="muted">{{ rows|length }} student(s). Graduates and students who stopped also appear here. Export the list first if you need a copy.</p>
+      {% endif %}
     </div>
     {% if rows or waiting %}<a class="btn small" href="{{ url_for('year_end_export', **args) }}">{{ icon('download') }}Export CSV</a>{% endif %}
   </div>
@@ -80,14 +95,14 @@
             <td>{{ counts.get(s.id, 0) }}</td>
           </tr>
         {% else %}
-          <tr><td colspan="7"><div class="empty-state">{{ icon('check') }}<b>Everyone is registered for SY {{ sy }}.</b><small class="muted">Students who do not register again after a new school year starts will appear here.</small></div></td></tr>
+          <tr><td colspan="7"><div class="empty-state">{{ icon('check') }}{% if view %}<b>No students found for SY {{ view }}.</b>{% else %}<b>Everyone is registered for SY {{ sy }}.</b><small class="muted">Students who do not register again after a new school year starts will appear here.</small>{% endif %}</div></td></tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
     {% if rows %}
     <div class="ye-actions">
-      <button class="btn" name="action" value="keep">{{ icon('check') }}Keep checked (still enrolled)</button>
+      {% if view != sy %}<button class="btn" name="action" value="keep">{{ icon('check') }}Keep checked (still enrolled)</button>{% endif %}
       <span class="ye-del">
         <input name="confirm_text" placeholder="Type DELETE" autocomplete="off" aria-label="Type DELETE to confirm">
         <button class="btn danger" name="action" value="delete" data-confirm-click="Delete the checked students together with ALL their grades and scanned results? This cannot be undone.">{{ icon('x') }}Delete checked</button>
@@ -95,5 +110,15 @@
     </div>
     {% endif %}
   </form>
+  {% if view and view != sy and rows %}
+  <form method="post" action="{{ url_for('year_end_apply', **args) }}" class="ye-actions" style="margin-top:16px;border-top:1px solid var(--line,#e2e8f0);padding-top:16px">
+    {{ csrf() }}
+    <div class="muted" style="flex-basis:100%">Delete <b>all {{ rows|length }} student(s)</b> of SY {{ view }} (ignores the checkboxes above) and keep only the newer school year.</div>
+    <span class="ye-del">
+      <input name="confirm_text" placeholder="Type DELETE" autocomplete="off" aria-label="Type DELETE to confirm">
+      <button class="btn danger" name="action" value="delete_all" data-confirm-click="Delete ALL students of SY {{ view }} together with their grades and scanned results? This cannot be undone.">{{ icon('x') }}Delete whole SY {{ view }}</button>
+    </span>
+  </form>
+  {% endif %}
 </section>
 {% endblock %}
