@@ -34,7 +34,39 @@ document.addEventListener('click', e => { const x = e.target.closest('.alert-x')
 
 // Select-all checkbox in a table header; confirm before a button that says data-confirm-click.
 document.addEventListener('change', e => { const a = e.target.closest('[data-check-all]'); if (a) a.closest('table').querySelectorAll('tbody input[type=checkbox][name=ids]').forEach(c => c.checked = a.checked); });
-document.addEventListener('click', e => { const b = e.target.closest('[data-confirm-click]'); if (b && !confirm(b.dataset.confirmClick)) e.preventDefault(); });
+// In-page confirmation dialog (the browser's confirm() is often hidden or skipped in mobile apps / PWAs).
+function askConfirm(title, message, okLabel, onOk) {
+  const wrap = document.createElement('div');
+  wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true');
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:#fff;color:#0f172a;border-radius:16px;max-width:420px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)';
+  const h = document.createElement('h3'); h.textContent = title; h.style.cssText = 'margin:0 0 8px;color:#b91c1c;font-size:1.15rem';
+  const m = document.createElement('p'); m.textContent = message; m.style.cssText = 'margin:0 0 16px;line-height:1.5';
+  const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap';
+  const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn'; cancel.textContent = 'Cancel';
+  const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn danger'; ok.textContent = okLabel;
+  const close = () => wrap.remove();
+  cancel.onclick = close; wrap.onclick = ev => { if (ev.target === wrap) close(); };
+  ok.onclick = () => { close(); onOk(); };
+  row.append(cancel, ok); box.append(h, m, row); wrap.append(box); document.body.append(wrap); cancel.focus();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-confirm-click]'); if (!b || b.dataset.confirmed) return;
+  e.preventDefault();
+  const form = b.form; let msg = b.dataset.confirmClick;
+  if (form && b.value === 'delete') {
+    const n = form.querySelectorAll('input[name="ids"]:checked').length;
+    if (!n) { askConfirm('Nothing selected', 'Check at least one student first.', 'OK', () => {}); return; }
+    msg = n + ' student(s) selected. ' + msg;
+  }
+  askConfirm('Are you sure?', msg, 'Yes, delete', () => {
+    if (!form) return;
+    b.dataset.confirmed = '1';
+    if (form.requestSubmit) form.requestSubmit(b); else b.click();
+    delete b.dataset.confirmed;
+  });
+});
 
 // Copy button (e.g. generated password): data-copy="#selector" copies that input's value.
 document.addEventListener('click', e => {
