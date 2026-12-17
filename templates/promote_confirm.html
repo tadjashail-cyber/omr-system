@@ -1,12 +1,12 @@
 {% extends 'base.html' %}{% block content %}
-<div class="page-head"><div><div class="eyebrow">PROMOTE TO NEXT YEAR</div><h1>Confirm promotion</h1><p class="muted">Student ID, account, name and all earlier exam records and scores stay exactly as they are. Only the Year Level (and Class Set, if you change it) is updated. If anything fails, nobody is changed.</p></div></div>
+<div class="page-head"><div><div class="eyebrow">PROMOTE STUDENTS</div><h1>Confirm promotion</h1><p class="muted">Each student moves <b>one step</b>: 1st Semester goes to 2nd Semester of the <b>same Year Level</b>; 2nd Semester goes to the <b>next Year Level, 1st Semester</b>. Student ID, account, name and all earlier exam records and scores stay exactly as they are. If anything fails, nobody is changed.</p></div></div>
 <section class="panel">
 <form method="post" action="{{ url_for('promote_students') }}">{{ csrf() }}<input type="hidden" name="stage" value="apply">
 {% for s in ok %}<input type="hidden" name="ids" value="{{ s.id }}">{% endfor %}
-<label style="max-width:360px">Class Set (optional)<select name="new_set"><option value="">Keep the same Class Set (default)</option>{% for st in SETS %}<option value="{{ st }}" {% if new_set==st %}selected{% endif %}>{{ st }}</option>{% endfor %}</select></label>
-<p class="muted">Example: 1st Year · Set A becomes 2nd Year · Set A. Choose a Class Set only if all these students should move to a different set.</p>
+<label style="max-width:360px">Class Set for students moving to the next Year Level (optional)<select name="new_set"><option value="">Keep the same Class Set (default)</option>{% for st in SETS %}<option value="{{ st }}" {% if new_set==st %}selected{% endif %}>{{ st }}</option>{% endfor %}</select></label>
+<p class="muted">Example: 1st Year · Set A · 1st Semester becomes 1st Year · Set A · 2nd Semester. Then 1st Year · 2nd Semester becomes 2nd Year · Set A · 1st Semester. The Class Set only changes when the Year Level changes.</p>
 <div class="table-wrap"><table><thead><tr><th>Student ID</th><th>Name</th><th>From</th><th>To</th></tr></thead><tbody>
-{% for s in ok %}<tr><td><b>{{ s.student_code }}</b></td><td>{{ s.full_name }}</td><td>{{ s.year_level }} · {{ s.class_set }}</td><td><b>{{ next_year[s.year_level] }} · {{ new_set or s.class_set }}</b></td></tr>{% endfor %}
+{% for s in ok %}{% set st = steps[s.id] %}<tr><td><b>{{ s.student_code }}</b></td><td>{{ s.full_name }}</td><td>{{ s.year_level }} · {{ s.class_set }} · {{ sem_of(s) }}</td><td><b>{{ st[0] }} · {{ (new_set or s.class_set) if st[0] != s.year_level else s.class_set }} · {{ st[1] }}</b></td></tr>{% endfor %}
 </tbody></table></div>
 {% if skipped %}<div class="alert info"><b>Not included ({{ skipped|length }}):</b> {% for s,why in skipped %}{{ s.full_name if s else '?' }} — {{ why }}{% if not loop.last %}; {% endif %}{% endfor %}. Remove these from your selection to continue.</div>{% endif %}
 <div class="actions" style="margin-top:12px"><a class="btn" href="{{ url_for('students') }}">Cancel</a>{% if not skipped %}<button class="btn primary">Confirm: promote {{ ok|length }} student(s)</button>{% endif %}</div>
