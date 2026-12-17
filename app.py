@@ -10,6 +10,7 @@ from access import *
 try: from models import backup_db as _backup_db
 except ImportError: _backup_db = None
 from omr.generator import make_answer_sheet
+from final_cards import build_cards, final_scopes, SEMESTERS
 from omr.grading import cfg, grade_for, remarks_for, subject_grade, category_grades, course_grading, course_formula, individual_cats, class_scopes, CATEGORIES
 from omr import layout as LAYOUT
 
@@ -133,7 +134,7 @@ def csrf():
 
 PAGE_TITLES = {'login': 'Sign in', 'signup': 'Create account', 'dashboard': 'Dashboard', 'courses': 'Courses', 'course_detail': 'Course', 'course_admins': 'Course Admins',
                'teachers': 'Teachers', 'students': 'Students', 'requests_page': 'Applications', 'results': 'Academic Records', 'record_form': 'Academic Record',
-               'subject_summary': 'Subject Grades', 'grading_method': 'Grading Method', 'exams': 'Examinations', 'create_exam': 'Create Examination',
+               'final_grades': 'Final Grades', 'subject_summary': 'Subject Grades', 'grading_method': 'Grading Method', 'exams': 'Examinations', 'create_exam': 'Create Examination',
                'edit_key': 'Answer Key', 'edit_setup': 'Exam Setup', 'sheet_preview': 'Answer Sheet Preview', 'scan': 'Scan Answer Sheets', 'scanner': 'Scan Answer Sheets',
                'change_password': 'Account Settings', 'year_end': 'Year-end Cleanup', 'select_assignment': 'Select Assignment', 'my_records': 'My Records', 'setup': 'First-time Setup', 'blocked_logins': 'Blocked Logins',
                'subjects_page': 'Subjects', 'exam_records': 'Examination Records', 'exam_records_student': 'Examination Records', 'exam_item_analysis': 'Item Analysis',
@@ -861,7 +862,7 @@ def _subject_course(u):
 def subjects_page():
     u = current_user(); conn = db(); ids = scope_cids(u)
     rows = conn.execute(f'SELECT s.*, c.name course_name, c.code course_code, (SELECT COUNT(*) FROM teacher_assignments ta WHERE ta.course_id=s.course_id AND upper(ta.subject_code)=upper(s.code)) used FROM subjects s JOIN courses c ON c.id=s.course_id WHERE s.course_id {_in(ids)} ORDER BY c.name, s.code', ids).fetchall()
-    rows = sorted(rows, key=lambda r: (r['course_name'], YEARS.index(r['year_level']) if r['year_level'] in YEARS else 99, r['code']))   # grouped by year level; no-year (old) subjects last
+    rows = sorted(rows, key=lambda r: (r['course_name'], YEARS.index(r['year_level']) if r['year_level'] in YEARS else 99, SEMESTERS.index(r['semester']) if r['semester'] in SEMESTERS else 99, r['code']))   # grouped by year level; no-year (old) subjects last
     return render_template('subjects.html', rows=rows, add_cid=_subject_course(u))
 
 
@@ -869,15 +870,16 @@ def subjects_page():
 @roles('admin', 'system_admin')
 def add_subject():
     u = current_user(); conn = db(); cid = _subject_course(u) if u['role'] == 'admin' else request.form.get('course_id', type=int)
-    name = ' '.join(request.form.get('subject_name', '').split()); code = _clean_code(request.form.get('subject_code')); year = request.form.get('year_level', '')
+    name = ' '.join(request.form.get('subject_name', '').split()); code = _clean_code(request.form.get('subject_code')); year = request.form.get('year_level', ''); sem = request.form.get('semester', '')
     if not cid or not conn.execute('SELECT 1 FROM courses WHERE id=?', (cid,)).fetchone(): flash('Choose a course first.', 'error')
     elif year not in YEARS: flash('Choose the Year Level of the subject.', 'error')
+    elif sem not in SEMESTERS: flash('Choose the Semester of the subject.', 'error')
     elif not name: flash('Enter the Subject Name.', 'error')
     elif not code: flash('Enter the Subject Code.', 'error')
     elif len(name) > 80 or not CODE_RE.match(code): flash('Subject Name max 80 characters. Subject Code: letters, numbers, space, dash or dot (max 20).', 'error')
     elif conn.execute('SELECT 1 FROM subjects WHERE course_id=? AND upper(code)=?', (cid, code)).fetchone(): flash('That Subject Code already exists in this course.', 'error')
     else:
-        conn.execute('INSERT INTO subjects(course_id,name,code,year_level,created_at) VALUES(?,?,?,?,?)', (cid, name, code, year, datetime.now().isoformat())); conn.commit()
+        conn.execute('INSERT INTO subjects(course_id,name,code,year_level,semester,created_at) VALUES(?,?,?,?,?,?)', (cid, name, code, year, sem, datetime.now().isoformat())); conn.commit()
         flash(f'Subject {name} ({code}) added to {year}.', 'success')
     return redirect(url_for('subjects_page', course=cid) if u['role'] == 'system_admin' else url_for('subjects_page'))
 
@@ -895,6 +897,17 @@ def set_subject_year(sid):
         used = conn.execute('SELECT (SELECT COUNT(*) FROM teacher_assignments WHERE course_id=? AND upper(subject_code)=upper(?))+(SELECT COUNT(*) FROM teacher_requests WHERE subject_id=?) n', (s_['course_id'], s_['code'], sid)).fetchone()['n']
         if s_['year_level'] and s_['year_level'] != year and used: flash('This subject is already assigned or requested under its current Year Level, so the Year Level cannot be changed.', 'error')
         else: conn.execute('UPDATE subjects SET year_level=? WHERE id=?', (year, sid)); conn.commit(); flash(f"{s_['name']} ({s_['code']}) is now under {year}.", 'success')
+    return redirect(request.referrer or url_for('subjects_page'))
+
+
+@app.route('/subjects/<int:sid>/semester', methods=['POST'])
+@roles('admin', 'system_admin')
+def set_subject_semester(sid):
+    u = current_user(); conn = db(); s_ = conn.execute('SELECT * FROM subjects WHERE id=?', (sid,)).fetchone()
+    if not s_ or (u['role'] == 'admin' and s_['course_id'] != u['course_id']): abort(404)
+    sem = request.form.get('semester', '')
+    if sem not in SEMESTERS: flash('Choose a Semester.', 'error')
+    else: conn.execute('UPDATE subjects SET semester=? WHERE id=?', (sem, sid)); conn.commit(); flash(f"{s_['name']} is now under {sem}.", 'success')
     return redirect(request.referrer or url_for('subjects_page'))
 
 
@@ -1547,9 +1560,12 @@ def _decorate(rows):
 @login_required
 def results():
     u = current_user()
+    if u['role'] == 'system_admin': return redirect(url_for('dashboard'))   # Academics: Course Admin and Teacher only
     a = active_assignment(); rows = _decorate(_records(u, a, args=request.args))
     rel = bool(a) and [a['subject'], a['year_level'], a['class_set']] in class_scopes(db(), a['course_id'])
-    return render_template('results.html', rows=rows, students=visible_students(u, active=a), c=cfg(db(), a['course_id'] if a else None), args=request.args, class_released=rel)
+    s_ = db().execute('SELECT semester FROM subjects WHERE course_id=? AND lower(name)=lower(?)', (a['course_id'], (a['subject'] or '').strip())).fetchone() if a else None
+    return render_template('results.html', semester=s_['semester'] if s_ else None, rows=rows, students=visible_students(u, active=a), c=cfg(db(), a['course_id'] if a else None), args=request.args, class_released=rel,
+                           final_on=bool(a) and [a['subject'], a['year_level'], a['class_set']] in final_scopes(db(), a['course_id'], current_sy(db())))
 
 
 def _form_record(f, a, u, rid=None):
@@ -1648,11 +1664,38 @@ def _summary_rows(u, a, args):
 @app.route('/summary')
 @roles('teacher', 'admin', 'system_admin')
 def subject_summary():
-    u = current_user(); a = active_assignment(); ids = scope_cids(u)
+    u = current_user()
+    if u['role'] == 'system_admin': return redirect(url_for('dashboard'))   # Academics: Course Admin and Teacher only
+    a = active_assignment(); ids = scope_cids(u)
     c = cfg(db(), ids[0] if len(ids) == 1 else None)       # header text: the method of the course being viewed
     rows = _summary_rows(u, a, request.args)
     ind_cols = [k for k in CATEGORIES if any(r['cats'] and k in r['cats'] for r in rows)]
     return render_template('summary.html', rows=rows, c=c, ind_cols=ind_cols)
+
+
+@app.route('/final-grades')
+@roles('system_admin')
+def final_grades():
+    conn = db()
+    cards = build_cards(conn, scope_cids(current_user()), current_sy(conn))
+    return render_template('final_grades.html', cards=cards, sy=current_sy(conn))
+
+
+@app.route('/final-grade-publish', methods=['POST'])
+@roles('teacher')
+def publish_final_grade():
+    """Teacher: publish (or hide) the FINAL grade of the current class. Separate from publishing exam / quiz scores."""
+    a = active_assignment(); conn = db(); on = request.form.get('release') == '1'
+    if on:
+        mine = [r for r in conn.execute('SELECT * FROM grade_records WHERE course_id=? AND school_year=?', (a['course_id'], current_sy(conn))).fetchall()
+                if assignment_allows(a, r['course_id'], r['year_level'], r['subject'], r['class_set'])]
+        if not mine or any(r['status'] != 'published' for r in mine):
+            flash('Publish all draft scores first. There must be at least one score.', 'error'); return redirect(url_for('results'))
+    scope = [a['subject'], a['year_level'], a['class_set']]; sc = [x for x in final_scopes(conn, a['course_id'], current_sy(conn)) if x != scope] + ([scope] if on else [])
+    conn.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', (f"final_scopes:{a['course_id']}:{current_sy(conn)}", json.dumps(sc)))
+    conn.commit()
+    flash('Final grade published.' if on else 'Final grade hidden.', 'success')
+    return redirect(url_for('results'))
 
 
 @app.route('/grades-release-class', methods=['POST'])
@@ -1742,8 +1785,8 @@ def export_results():
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     u = current_user(); a = active_assignment(); conn = db(); kind = request.args.get('what', '')
-    if kind not in EXPORT_KINDS or (kind == 'teachers' and u['role'] not in ('admin', 'system_admin')) or (kind == 'exams' and u['role'] != 'teacher'):
-        flash('Choose which record to export, then press Confirm.', 'error'); return redirect(url_for('results'))
+    if kind not in EXPORT_KINDS or (kind in ('records', 'grades') and u['role'] == 'system_admin') or (kind == 'teachers' and u['role'] not in ('admin', 'system_admin')) or (kind == 'exams' and u['role'] != 'teacher'):
+        flash('Choose which record to export, then press Confirm.', 'error'); return redirect(url_for('dashboard' if u['role'] == 'system_admin' else 'results'))
     if kind == 'teachers':
         head = ['Teacher Name', 'Email', 'Course', 'Status', 'Assignments (year · set · subject)', 'Date Added']; widths = (26, 30, 24, 11, 40, 20)
         rows = []
@@ -1787,7 +1830,8 @@ def my_records():
     boxes = _boxes(conn, st['id'], st['course_id'], released_only=True, sy=view_sy())
     total = sum(len(b['rows']) for bx in boxes.values() for b in bx.values())
     sy = current_sy(conn)
-    resp = app.make_response(render_template('my_records.html', st=st, boxes=boxes, cats=EXAM_CATS, total=total, sy=sy,
+    vs = view_sy(); card = next((k for k in build_cards(conn, [st['course_id']], sy if vs == 'all' else vs) if k['code'] == st['student_code']), None)
+    resp = app.make_response(render_template('my_records.html', card=card, st=st, boxes=boxes, cats=EXAM_CATS, total=total, sy=sy,
                                              not_reg=is_stale(st, sy) and not is_pending(st) and not st['req_year'], req_wait=bool(st['req_year']) and not is_pending(st)))
     resp.headers['Cache-Control'] = 'no-store'
     return resp

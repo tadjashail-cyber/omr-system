@@ -371,6 +371,7 @@ CREATE TABLE IF NOT EXISTS db_backups(
 -- a class may have only ONE teacher per subject code (old rows without a code are left alone)
 -- a subject belongs to ONE year level (empty for subjects added before this version; the Course Admin sets it)
 ALTER TABLE subjects ADD COLUMN IF NOT EXISTS year_level TEXT;
+ALTER TABLE subjects ADD COLUMN IF NOT EXISTS semester TEXT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_assign_class_subject ON teacher_assignments(course_id, year_level, class_set, upper(subject_code))
     WHERE subject_code IS NOT NULL AND subject_code<>'';
