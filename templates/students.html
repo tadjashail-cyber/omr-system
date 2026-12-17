@@ -83,13 +83,14 @@
       <h2>Student list</h2>
       <p class="muted">{{ rows|length }} student record(s) {% if is_sys %}shown{% else %}visible in your assigned scope{% endif %}. School Year {{ school_year }}.{% if me.role=='teacher' and active %} Showing every student of <b>{{ active.year_level }} · {{ active.class_set }}</b>{% if active.subject not in ('*','ALL') %} (subject {{ active|sl }}){% endif %}. Students are not enrolled per subject.{% endif %}</p>
     </div>
-    {% if me.role != 'teacher' %}<a class="btn small" href="{{ url_for('year_end', **({'course': sel_course.id} if sel_course else {})) }}">{{ icon('calendar') }}Year-end Cleanup</a>{% endif %}
+    {% if me.role == 'admin' %}<a class="btn small" href="{{ url_for('year_end', **({'course': sel_course.id} if sel_course else {})) }}">{{ icon('calendar') }}Year-end Cleanup</a>{% endif %}
   </div>
   {% if me.role == 'teacher' %}
   <form method="post" action="{{ url_for('promote_students') }}" id="promote-form" class="inline-form" style="margin:0 0 10px">{{ csrf() }}<input type="hidden" name="stage" value="review">
     <label style="min-width:0"><span><input type="checkbox" id="pick-all"> Select all</span></label>
     <button class="btn primary" type="submit">{{ icon('arrow') }}Promote to Next Year</button>
-    <small class="muted">Tick the students, then press Promote. You will see a confirmation screen first.</small></form>
+    <button class="btn" type="submit" formaction="{{ url_for('keep_students') }}">{{ icon('check') }}Keep in same year</button>
+    <small class="muted">Tick the students. Promote moves them up (with a confirmation screen). Keep registers them for this school year in the same year level.</small></form>
   <script>document.getElementById('pick-all')?.addEventListener('change',e=>document.querySelectorAll('input.pick-s').forEach(c=>c.checked=e.target.checked));</script>
   {% endif %}
   <div class="table-wrap">
