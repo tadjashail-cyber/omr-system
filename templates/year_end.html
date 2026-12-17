@@ -11,14 +11,14 @@
 
 <div class="stats">
   <div class="stat s-green"><span class="stat-ic">{{ icon('check') }}</span><div><span>Registered for SY {{ sy }}</span><strong>{{ done_n }}</strong></div></div>
-  <div class="stat s-amber"><span class="stat-ic">{{ icon('calendar') }}</span><div><span>Not re-registered</span><strong>{{ rows|length }}</strong></div></div>
+  <div class="stat s-amber"><span class="stat-ic">{{ icon('calendar') }}</span><div><span>{% if view %}Students in SY {{ view }}{% else %}Not re-registered{% endif %}</span><strong>{{ rows|length }}</strong></div></div>
   <div class="stat s-blue"><span class="stat-ic">{{ icon('inbox') }}</span><div><span>Waiting for approval</span><strong>{{ waiting|length }}</strong></div></div>
 </div>
 
 <section class="panel">
   <h2>{{ icon('calendar') }} School Year {{ sy }}</h2>
   <p class="muted" style="margin-top:4px">{% if started %}Started on {{ started }}. {% endif %}A student counts as registered for this school year when a teacher approves their registration, adds them, places them in a class, or moves them to another year level / class set{% if is_sys %}, or when you keep them below{% endif %}.</p>
-  {% if is_sys %}
+  {% if me.role=='admin' %}
   <details class="sy-start">
     <summary class="btn small">{{ icon('plus') }}Start a new school year</summary>
     <form method="post" action="{{ url_for('start_school_year') }}" class="form-grid" style="margin-top:12px">
@@ -36,8 +36,8 @@
 <section class="panel pending-panel">
   <h2>{{ icon('inbox') }} Re-registration waiting for approval <span class="pill warn">{{ waiting|length }}</span></h2>
   <p class="muted">These students already registered again, but a teacher has not approved it yet. They cannot be deleted from here. Approve or reject them on the <a href="{{ url_for('students') }}">Students</a> page.</p>
-  <div class="table-wrap"><table><thead><tr><th>Student ID</th><th>Full Name</th>{% if is_sys %}<th>Course</th>{% endif %}<th>Now</th><th>Requested</th></tr></thead><tbody>
-  {% for s in waiting %}<tr><td><b>{{ s.student_code }}</b></td><td>{{ s.full_name }}</td>{% if is_sys %}<td>{{ cn.get(s.course_id,'—') }}</td>{% endif %}<td>{{ s.year_level }} · {{ s.class_set }}</td><td><span class="pill">{{ s.req_year }} · {{ s.req_set }}</span></td></tr>{% endfor %}
+  <div class="table-wrap"><table><thead><tr><th>Student ID</th><th>Full Name</th><th>Now</th><th>Requested</th></tr></thead><tbody>
+  {% for s in waiting %}<tr><td><b>{{ s.student_code }}</b></td><td>{{ s.full_name }}</td><td>{{ s.year_level }} · {{ s.class_set }}</td><td><span class="pill">{{ s.req_year }} · {{ s.req_set }}</span></td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 {% endif %}
@@ -81,7 +81,7 @@
       <table>
         <thead><tr>
           <th style="width:36px"><input type="checkbox" data-check-all aria-label="Select all"></th>
-          <th>Student ID</th><th>Full Name</th>{% if is_sys %}<th>Course</th>{% endif %}<th>Year · Set</th><th>Last registered</th><th>Grade records</th>
+          <th>Student ID</th><th>Full Name</th><th>Year · Set</th><th>Last registered</th><th>Grade records</th>
         </tr></thead>
         <tbody>
         {% for s in rows %}
@@ -89,7 +89,7 @@
             <td><input type="checkbox" name="ids" value="{{ s.id }}" aria-label="Select {{ s.full_name }}"></td>
             <td><b>{{ s.student_code }}</b></td>
             <td>{{ s.full_name }}{% if s.email %}<br><small class="muted">{{ s.email }}</small>{% endif %}</td>
-            {% if is_sys %}<td>{{ cn.get(s.course_id,'—') }}</td>{% endif %}
+            
             <td>{% if s.year_level %}{{ s.year_level }} · {{ s.class_set }}{% else %}<span class="pill warn">not placed</span>{% endif %}</td>
             <td>{% if s.school_year %}SY {{ s.school_year }}{% else %}<span class="muted">—</span>{% endif %}</td>
             <td>{{ counts.get(s.id, 0) }}</td>
@@ -110,7 +110,7 @@
     </div>
     {% endif %}
   </form>
-  {% if view and view != sy and rows %}
+  {% if view and view != sy and rows and not (args.get('q') or args.get('year') or args.get('set') or args.get('course')) %}
   <form method="post" action="{{ url_for('year_end_apply', **args) }}" class="ye-actions" style="margin-top:16px;border-top:1px solid var(--line,#e2e8f0);padding-top:16px">
     {{ csrf() }}
     <div class="muted" style="flex-basis:100%">Delete <b>all {{ rows|length }} student(s)</b> of SY {{ view }} (ignores the checkboxes above) and keep only the newer school year.</div>
