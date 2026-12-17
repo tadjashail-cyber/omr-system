@@ -393,6 +393,27 @@ def _drop_unused_default_course(cur):
     cur.execute('DELETE FROM courses WHERE id=%s', (cid,))
 
 
+# every exam and grade record remembers its school year (used by the school-year switch)
+_RECORD_YEARS = """
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS school_year TEXT;
+ALTER TABLE grade_records ADD COLUMN IF NOT EXISTS school_year TEXT;
+UPDATE exams SET school_year=(SELECT value FROM settings WHERE key='school_year') WHERE school_year IS NULL;
+UPDATE grade_records SET school_year=(SELECT value FROM settings WHERE key='school_year') WHERE school_year IS NULL;
+CREATE OR REPLACE FUNCTION set_record_sy() RETURNS trigger AS $$
+BEGIN
+  IF NEW.school_year IS NULL AND TG_TABLE_NAME = 'grade_records' THEN
+    IF NEW.exam_id IS NOT NULL THEN SELECT school_year INTO NEW.school_year FROM exams WHERE id = NEW.exam_id; END IF;
+  END IF;
+  IF NEW.school_year IS NULL THEN SELECT value INTO NEW.school_year FROM settings WHERE key = 'school_year'; END IF;
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS exams_sy ON exams;
+CREATE TRIGGER exams_sy BEFORE INSERT ON exams FOR EACH ROW EXECUTE FUNCTION set_record_sy();
+DROP TRIGGER IF EXISTS grade_records_sy ON grade_records;
+CREATE TRIGGER grade_records_sy BEFORE INSERT ON grade_records FOR EACH ROW EXECUTE FUNCTION set_record_sy();
+"""
+
+
 def _seed_school_year(cur):
     """First start with the end-of-year cleanup: set the current school year and count every existing student
     as registered for it, so nobody is flagged until the System Admin starts the NEXT school year."""
@@ -418,6 +439,7 @@ def migrate():
             cur.execute('INSERT INTO settings(key,value) VALUES(%s,%s) ON CONFLICT DO NOTHING', (k, v))
         _drop_unused_default_course(cur)
         _seed_school_year(cur)
+        cur.execute(_RECORD_YEARS)
         cur.execute('INSERT INTO schema_migrations(version,applied_at) VALUES(%s,%s) ON CONFLICT DO NOTHING',
                     (4, datetime.now().isoformat()))
         for ver in (5, 7):

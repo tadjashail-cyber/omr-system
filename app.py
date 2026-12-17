@@ -148,7 +148,8 @@ def inject():
             'sel_course': (sel_course() if u and u['role'] == 'system_admin' else None), 'now_year': datetime.now().year, 'csrf': csrf, 'csrf_token': lambda: session.setdefault('_csrf', secrets.token_hex(16)),
             'page_title': PAGE_TITLES.get(request.endpoint or ''), 'dev_name': os.environ.get('DEVELOPER_NAME', ''), 'contact_email': os.environ.get('CONTACT_EMAIL', 'tadjashail@gmail.com'),
             'gsc_token': os.environ.get('GOOGLE_SITE_VERIFICATION', ''), 'role_label': ROLE_LABEL, 'YEARS': YEARS, 'SETS': SETS, 'ACTIVITY_TYPES': ACTIVITY_TYPES, 'active': active_assignment() if u else None,
-            'school_year': current_sy(db()) if (u or st) else None}
+            'school_year': current_sy(db()) if (u or st) else None,
+            'view_sy': view_sy() if (u or st) else None, 'year_options': year_options}
 
 
 @app.after_request
@@ -722,7 +723,7 @@ def visible_exams(u, active=None):
     conn = db(); ids = scope_cids(u)
     rows = [e for e in conn.execute(f'SELECT e.*,u.full_name teacher_name,c.name course_name FROM exams e JOIN users u ON u.id=e.teacher_id JOIN courses c ON c.id=e.course_id WHERE e.course_id {_in(ids)} ORDER BY e.id DESC', ids) if can_see_exam(conn, u, e)]
     if active: rows = [e for e in rows if assignment_allows(active, e['course_id'], e['year_level'], e['subject'], e['class_set'])]
-    return rows
+    return in_view(rows)
 
 
 def _dash_results(u, a):
@@ -1107,7 +1108,7 @@ def _year_end_lists(u):
 
 
 @app.route('/students/year-end')
-@roles('admin', 'system_admin')
+@roles('admin')
 def year_end():
     u = current_user(); conn = db(); sy = current_sy(conn)
     stale, waiting, done = _year_end_lists(u)
@@ -1122,7 +1123,7 @@ def year_end():
 
 
 @app.route('/students/year-end/start', methods=['POST'])
-@roles('system_admin')
+@roles('admin')
 def start_school_year():
     """Begin a new school year. Nothing is deleted: every student simply counts as 'not re-registered' until they register again."""
     conn = db(); new = (request.form.get('school_year') or '').strip(); old = current_sy(conn)
@@ -1140,7 +1141,7 @@ def start_school_year():
 
 
 @app.route('/students/year-end/apply', methods=['POST'])
-@roles('admin', 'system_admin')
+@roles('admin')
 def year_end_apply():
     """Bulk action on the checked students: keep them (count as re-registered) or delete them."""
     u = current_user(); conn = db(); sy = current_sy(conn); f = request.form; action = f.get('action')
@@ -1151,6 +1152,7 @@ def year_end_apply():
     ids = [i for i in {int(x) for x in f.getlist('ids') if x.isdigit()} if i in allowed]
     if action == 'delete_all':        # delete the whole older school year in one go (never the current one)
         if not valid_school_year(view) or view == sy: flash('Only an older school year can be deleted as a whole.', 'error'); return redirect(back)
+        if any(request.args.get(k) for k in ('course', 'year', 'set', 'q')): flash('Clear the filters first, then delete the whole school year.', 'error'); return redirect(back)
         ids = list(allowed); action = 'delete'
         if not ids: flash(f'No students to delete in SY {view}.', 'error'); return redirect(back)
     if not ids: flash('Check at least one student first.', 'error'); return redirect(back)
@@ -1172,7 +1174,7 @@ def year_end_apply():
 
 
 @app.route('/students/year-end/export')
-@roles('admin', 'system_admin')
+@roles('admin')
 def year_end_export():
     """CSV of the students who have not re-registered (current filters), to keep before deleting."""
     u = current_user(); conn = db(); sy = current_sy(conn); stale, waiting, _ = _year_end_lists(u)
@@ -1182,7 +1184,7 @@ def year_end_export():
     w.writerow(['Student ID', 'Full Name', 'Email', 'Course', 'Year Level', 'Class Set', 'Last registered (school year)', 'Grade records', 'Status'])
     for s in stale + waiting:
         w.writerow([s['student_code'], s['full_name'], s['email'] or '', cn.get(s['course_id'], ''), s['year_level'] or '', s['class_set'] or '',
-                    s['school_year'] or '', counts.get(s['id'], 0), 'Re-registration waiting for approval' if has_request(s) else 'Not re-registered'])
+                    s['school_year'] or '', counts.get(s['id'], 0), 'Re-registration waiting for approval' if has_request(s) else ('Not re-registered' if is_stale(s, sy) else 'Registered')])
     return Response('\ufeff' + out.getvalue(), mimetype='text/csv',
                     headers={'Content-Disposition': f'attachment; filename=HFCFI_{"SY" + request.args["view"] if valid_school_year(request.args.get("view")) else "not_reregistered_SY" + sy}.csv'})
 
@@ -1512,9 +1514,42 @@ def sheet_preview(eid):
 
 
 # ---- academic records / grades ----------------------------------------------------
+def view_sy():
+    """School year being viewed. Staff and students follow the current year unless they switch; System Admin sees all."""
+    v = session.get('view_sy')
+    if v == 'all' or valid_school_year(v): return v
+    u = current_user()
+    return 'all' if u and u['role'] == 'system_admin' else current_sy(db())
+
+
+def in_view(rows):
+    v = view_sy()
+    return list(rows) if v == 'all' else [r for r in rows if r['school_year'] == v]
+
+
+def year_options():
+    conn = db(); u = current_user(); st = None if u else current_student()
+    if st:   # only years in which this student has a released record
+        rows = conn.execute("SELECT DISTINCT school_year FROM grade_records WHERE student_id=? AND status='published'", (st['id'],))
+    elif u:
+        rows = conn.execute('SELECT school_year FROM exams UNION SELECT school_year FROM grade_records')
+    else: return []
+    return sorted({current_sy(conn)} | {r['school_year'] for r in rows if r['school_year']}, reverse=True)
+
+
+@app.route('/view-year')
+def switch_year():
+    v = request.args.get('sy', '')
+    if v == current_sy(db()) and not (current_user() or {'role': ''})['role'] == 'system_admin': session.pop('view_sy', None)
+    elif v == 'all' or valid_school_year(v): session['view_sy'] = v
+    nxt = request.args.get('next', '')
+    return redirect(nxt if nxt.startswith('/') and not nxt.startswith('//') and '\\' not in nxt else url_for('login'))
+
+
 def _records(u, a=None, status=None, args=None):
     conn = db(); args = args or {}; ids = scope_cids(u)
     rows = [r for r in conn.execute(f'SELECT * FROM grade_records WHERE course_id {_in(ids)} ORDER BY id DESC', ids) if can_see_record(conn, u, r)]
+    rows = in_view(rows)
     if a: rows = [r for r in rows if assignment_allows(a, r['course_id'], r['year_level'], r['subject'], r['class_set'])]
     if status: rows = [r for r in rows if r['status'] == status]
     for k, col in (('year', 'year_level'), ('set', 'class_set'), ('subject', 'subject'), ('activity', 'activity_name'), ('type', 'activity_type')):
@@ -1772,7 +1807,7 @@ def my_records():
     These are examination scores, not official subject grades."""
     st = current_student(); conn = db()
     from exam_records import boxes_for as _boxes
-    boxes = _boxes(conn, st['id'], st['course_id'], released_only=True)
+    boxes = _boxes(conn, st['id'], st['course_id'], released_only=True, sy=view_sy())
     total = sum(len(b['rows']) for bx in boxes.values() for b in bx.values())
     sy = current_sy(conn)
     resp = app.make_response(render_template('my_records.html', st=st, boxes=boxes, cats=EXAM_CATS, total=total, sy=sy,
@@ -1796,7 +1831,7 @@ def _class_ctx(u):
 @roles('teacher')
 def exam_records():
     u = current_user(); conn = db(); a, subj = _class_ctx(u)
-    exams_ = class_exams(conn, a['course_id'], a['year_level'], a['class_set'], subj)
+    exams_ = class_exams(conn, a['course_id'], a['year_level'], a['class_set'], subj, sy=view_sy())
     return render_template('exam_records.html', exams=exams_, studs=visible_students(u, a), cats=EXAM_CATS, subj=subj)
 
 
@@ -1805,7 +1840,7 @@ def exam_records():
 def exam_release():
     """Teacher decides which EXAMINATION score records students can see (all of a category, or selected ones). Not official grades."""
     u = current_user(); conn = db(); a, subj = _class_ctx(u)
-    mine = {e['id'] for e in class_exams(conn, a['course_id'], a['year_level'], a['class_set'], subj)}
+    mine = {e['id'] for e in class_exams(conn, a['course_id'], a['year_level'], a['class_set'], subj, sy=view_sy())}
     ids = [i for i in {int(x) for x in request.form.getlist('exam_ids') if x.isdigit()} if i in mine]
     on = request.form.get('action') == 'release'
     if not ids: flash('Select at least one examination.', 'error'); return redirect(url_for('exam_records'))
@@ -1826,14 +1861,14 @@ def _class_student(u, a, sid):
 @roles('teacher')
 def exam_records_student(sid):
     u = current_user(); conn = db(); a, subj = _class_ctx(u); s_ = _class_student(u, a, sid)
-    return render_template('exam_records_student.html', s=s_, boxes=boxes_for(conn, sid, s_['course_id'], subj), cats=EXAM_CATS, teacher=True)
+    return render_template('exam_records_student.html', s=s_, boxes=boxes_for(conn, sid, s_['course_id'], subj, sy=view_sy()), cats=EXAM_CATS, teacher=True)
 
 
 @app.route('/exam-records/student/<int:sid>/exam/<int:eid>')
 @roles('teacher')
 def exam_item_analysis(sid, eid):
     u = current_user(); conn = db(); a, subj = _class_ctx(u); s_ = _class_student(u, a, sid)
-    if eid not in {e['id'] for e in class_exams(conn, a['course_id'], a['year_level'], a['class_set'], subj)}: abort(404)
+    if eid not in {e['id'] for e in class_exams(conn, a['course_id'], a['year_level'], a['class_set'], subj, sy=view_sy())}: abort(404)
     e = conn.execute('SELECT * FROM exams WHERE id=?', (eid,)).fetchone()
     return render_template('item_analysis.html', s=s_, e=e, ia=item_analysis(conn, eid, sid), back=url_for('exam_records_student', sid=sid))
 
@@ -1882,7 +1917,7 @@ def grade_calculator():
     elif not subj: err = 'Choose the subject first.' if subjs else None
     if stage in ('calculate', 'save') and ids and not err:
         for sid in ids:
-            bx = boxes_for(conn, sid, a['course_id'], subj); cat_pct = {}
+            bx = boxes_for(conn, sid, a['course_id'], subj, sy=view_sy()); cat_pct = {}
             tot = {c: [0.0, 0.0] for c in EXAM_CATS}
             for _k, box in bx.items():
                 for c in EXAM_CATS: tot[c][0] += box[c]['earned']; tot[c][1] += box[c]['total']
@@ -1904,7 +1939,7 @@ def grade_calculator():
             return redirect(url_for('grade_calculator', subject=subj if subjs else None))
     elif stage == 'pick' and ids and not err:     # show the reference scores of the chosen students
         for sid in ids:
-            bx = boxes_for(conn, sid, a['course_id'], subj); tot = {c: [0.0, 0.0] for c in EXAM_CATS}
+            bx = boxes_for(conn, sid, a['course_id'], subj, sy=view_sy()); tot = {c: [0.0, 0.0] for c in EXAM_CATS}
             for box in bx.values():
                 for c in EXAM_CATS: tot[c][0] += box[c]['earned']; tot[c][1] += box[c]['total']
             rows.append({'s': by[sid], 'cat': {c: (round(tot[c][0] / tot[c][1] * 100, 2) if tot[c][1] else None) for c in EXAM_CATS}, 'raw': tot, 'extras': [], 'grade': None})

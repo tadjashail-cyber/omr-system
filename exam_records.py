@@ -33,7 +33,9 @@ def sync_missed(conn, course_id, year, cset, subject_code=None, subject=None):
     q = 'SELECT * FROM exams WHERE course_id=? AND year_level=? AND class_set=?'; a = [course_id, year, cset]
     exams = conn.execute(q, a).fetchall()
     studs = conn.execute("SELECT * FROM students WHERE course_id=? AND year_level=? AND class_set=? AND COALESCE(reg_status,'approved')<>'pending'", (course_id, year, cset)).fetchall()
+    cur_sy = conn.execute("SELECT value FROM settings WHERE key='school_year'").fetchone()
     for e in exams:
+        if cur_sy and e['school_year'] != cur_sy['value']: continue   # never add zeros for an older school year
         if subject and (e['subject'] or '').lower() != subject.lower(): continue
         d = (e['exam_date'] or e['created_at'] or '')[:10]
         has_res = conn.execute('SELECT 1 FROM results WHERE exam_id=? LIMIT 1', (e['id'],)).fetchone()
@@ -50,11 +52,12 @@ def sync_missed(conn, course_id, year, cset, subject_code=None, subject=None):
     return made
 
 
-def boxes_for(conn, student_id, course_id, subject=None, released_only=False):
+def boxes_for(conn, student_id, course_id, subject=None, released_only=False, sy=None):
     """{(subject, code): {category: {'rows': [...], 'earned', 'total', 'pct', 'status'}}} for one student."""
     sql = 'SELECT g.*, e.exam_name, e.item_count FROM grade_records g LEFT JOIN exams e ON e.id=g.exam_id WHERE g.student_id=?'; a = [student_id]
     if subject: sql += ' AND lower(g.subject)=lower(?)'; a.append(subject)
     if released_only: sql += " AND g.status='published'"
+    if sy and sy != 'all': sql += ' AND g.school_year=?'; a.append(sy)
     sql += ' ORDER BY g.subject, COALESCE(g.record_date, g.created_at), g.id'
     out = {}
     for g in conn.execute(sql, a):
@@ -84,11 +87,12 @@ def item_analysis(conn, exam_id, student_id):
     return {'items': items, 'scanned': bool(res), 'right': sum(1 for x in items if x['ok'])}
 
 
-def class_exams(conn, course_id, year, cset, subject=None):
+def class_exams(conn, course_id, year, cset, subject=None, sy=None):
     """Exams of a class with how many of their records are released."""
     rows = []
     for e in conn.execute('SELECT * FROM exams WHERE course_id=? AND year_level=? AND class_set=? ORDER BY COALESCE(exam_date,created_at), id', (course_id, year, cset)):
         if subject and (e['subject'] or '').lower() != subject.lower(): continue
+        if sy and sy != 'all' and e['school_year'] != sy: continue
         n = conn.execute('SELECT COUNT(*) n, SUM(CASE WHEN status=\'published\' THEN 1 ELSE 0 END) p FROM grade_records WHERE exam_id=?', (e['id'],)).fetchone()
         rows.append(dict(e, n=n['n'], released=n['p'] or 0, cat=e['exam_type'] if e['exam_type'] in CATS else 'Quiz'))
     return rows
