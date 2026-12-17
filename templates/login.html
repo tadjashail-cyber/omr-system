@@ -21,14 +21,14 @@
       <h1>Sign in</h1>
       <p class="muted lead">Enter your email and password. Students: your password is your Student ID (COL-00-0000).</p>
 
-      {% with messages=get_flashed_messages(with_categories=true) %}{% for cat,msg in messages %}<div class="alert {{ cat }}" role="{{ 'alert' if cat=='error' else 'status' }}">{{ icon('alert' if cat=='error' else 'check' if cat=='success' else 'info') }}<span class="alert-msg">{{ msg }}</span></div>{% endfor %}{% endwith %}
+      <div id="login-alerts" aria-live="polite">{% with messages=get_flashed_messages(with_categories=true) %}{% for cat,msg in messages %}<div class="alert {{ cat }}" role="{{ 'alert' if cat=='error' else 'status' }}">{{ icon('alert' if cat=='error' else 'check' if cat=='success' else 'info') }}<span class="alert-msg">{{ msg }}</span></div>{% endfor %}{% endwith %}</div>
 
       {% if needs_setup %}<a class="setup-banner" href="{{ url_for('first_setup') }}">{{ icon('shield') }}<span><b>First-time setup</b><small>No System Admin exists yet. Create it now.</small></span>{{ icon('arrow') }}</a>{% endif %}
 
-      <form method="post" class="login-form">{{ csrf() }}
+      <form method="post" class="login-form"><span id="csrf-slot">{{ csrf() }}</span>
         <label>Email<input name="identity" value="{{ identity_value|e }}" required autocomplete="username" type="email" inputmode="email" placeholder="name@email.com"></label>
         {{ pw() }}
-        {% if captcha %}<label>CAPTCHA: {{ captcha }}<input name="captcha" required autocomplete="off"></label>{% endif %}
+        <div id="captcha-slot">{% if captcha %}<label>CAPTCHA: {{ captcha }}<input name="captcha" required autocomplete="off"></label>{% endif %}</div>
         <button class="btn primary full">Sign in</button>
       </form>
 
@@ -45,3 +45,4 @@
 <script type="application/ld+json">{{ {'@context':'https://schema.org','@type':'WebApplication','name':'HFCFI OMR Examination Checking','url':request.url_root,'applicationCategory':'EducationalApplication','operatingSystem':'Any','description':'Scan answer sheets, grade them automatically and keep every student record in one place.','publisher':{'@type':'Organization','name':'Hardam Furigay College Foundation Inc.'}}|tojson }}</script>
 <script>(function(){var a=document.getElementById('help-mail');if(a)a.addEventListener('click',function(e){e.preventDefault();location.href='mailto:'+a.dataset.u+'@'+a.dataset.d;});})();</script>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/login.js') }}" defer></script>{% endblock %}
