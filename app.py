@@ -1096,9 +1096,14 @@ def _year_end_lists(u):
     if args.get('set') in SETS: rows = [s for s in rows if s['class_set'] == args['set']]
     q = (args.get('q') or '').strip().lower()
     if q: rows = [s for s in rows if q in (s['full_name'] or '').lower() or q in (s['student_code'] or '').lower() or q in (s['email'] or '').lower()]
-    stale = [s for s in rows if is_stale(s, sy)]
+    view = (args.get('view') or '').strip()
+    done = [s for s in rows if not is_stale(s, sy)]
+    if valid_school_year(view):       # looking at one specific school year: students whose last registration is that year
+        stale = [s for s in rows if (s['school_year'] or '') == view]
+    else:                             # default: everyone not yet registered for the current school year
+        stale = [s for s in rows if is_stale(s, sy)]
     waiting = [s for s in stale if has_request(s)]
-    return [s for s in stale if not has_request(s)], waiting, [s for s in rows if not is_stale(s, sy)]
+    return [s for s in stale if not has_request(s)], waiting, done
 
 
 @app.route('/students/year-end')
@@ -1108,8 +1113,12 @@ def year_end():
     stale, waiting, done = _year_end_lists(u)
     cn = {c['id']: c['name'] for c in conn.execute('SELECT * FROM courses')}
     counts = {r['student_id']: r['n'] for r in conn.execute('SELECT student_id, COUNT(*) n FROM grade_records GROUP BY student_id')}
+    view = (request.args.get('view') or '').strip()
+    if not valid_school_year(view): view = ''
+    sy_options = sorted({sy} | {s['school_year'] for s in visible_students(u) if valid_school_year(s['school_year'])}, reverse=True)
     return render_template('year_end.html', rows=stale, waiting=waiting, done_n=len(done), cn=cn, counts=counts, args=request.args,
-                           sy=sy, next_sy=next_school_year(sy), started=setting(conn, 'school_year_started'))
+                           sy=sy, next_sy=next_school_year(sy), started=setting(conn, 'school_year_started'),
+                           view=view, sy_options=sy_options)
 
 
 @app.route('/students/year-end/start', methods=['POST'])
@@ -1135,9 +1144,15 @@ def start_school_year():
 def year_end_apply():
     """Bulk action on the checked students: keep them (count as re-registered) or delete them."""
     u = current_user(); conn = db(); sy = current_sy(conn); f = request.form; action = f.get('action')
-    back = url_for('year_end', **{k: v for k, v in request.args.items() if k in ('course', 'year', 'set', 'q') and v})
-    allowed = {s['id']: s for s in visible_students(u) if is_stale(s, sy) and not has_request(s)}   # re-checked on the server
+    back = url_for('year_end', **{k: v for k, v in request.args.items() if k in ('course', 'year', 'set', 'q', 'view') and v})
+    view = (request.args.get('view') or '').strip()
+    if valid_school_year(view): allowed = {s['id']: s for s in visible_students(u) if (s['school_year'] or '') == view and not has_request(s)}
+    else: allowed = {s['id']: s for s in visible_students(u) if is_stale(s, sy) and not has_request(s)}   # re-checked on the server
     ids = [i for i in {int(x) for x in f.getlist('ids') if x.isdigit()} if i in allowed]
+    if action == 'delete_all':        # delete the whole older school year in one go (never the current one)
+        if not valid_school_year(view) or view == sy: flash('Only an older school year can be deleted as a whole.', 'error'); return redirect(back)
+        ids = list(allowed); action = 'delete'
+        if not ids: flash(f'No students to delete in SY {view}.', 'error'); return redirect(back)
     if not ids: flash('Check at least one student first.', 'error'); return redirect(back)
     if action == 'keep':
         conn.execute(f'UPDATE students SET school_year=? WHERE id {_in(ids)}', (sy, *ids)); conn.commit()
@@ -1149,7 +1164,7 @@ def year_end_apply():
         try:
             for i in ids: _purge_student(conn, i)
             conn.commit()
-            flash(f'{len(ids)} student record(s) deleted together with their grades and scanned results.', 'success')
+            flash(f'{len(ids)} student record(s) deleted together with their grades and scanned results.' + (f' School Year {view} is now cleared.' if valid_school_year(view) and view != sy and len(ids) == len(allowed) else ''), 'success')
         except Exception:
             conn.rollback(); flash('Could not delete the selected students. Nothing was changed.', 'error')
     else: abort(400)
@@ -1169,7 +1184,7 @@ def year_end_export():
         w.writerow([s['student_code'], s['full_name'], s['email'] or '', cn.get(s['course_id'], ''), s['year_level'] or '', s['class_set'] or '',
                     s['school_year'] or '', counts.get(s['id'], 0), 'Re-registration waiting for approval' if has_request(s) else 'Not re-registered'])
     return Response('\ufeff' + out.getvalue(), mimetype='text/csv',
-                    headers={'Content-Disposition': f'attachment; filename=HFCFI_not_reregistered_SY{sy}.csv'})
+                    headers={'Content-Disposition': f'attachment; filename=HFCFI_{"SY" + request.args["view"] if valid_school_year(request.args.get("view")) else "not_reregistered_SY" + sy}.csv'})
 
 
 @app.route('/accounts/new/<role>', methods=['POST'])
