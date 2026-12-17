@@ -1,0 +1,6 @@
+<section class="panel" style="margin:0">
+<b>{{ k.name }}</b><br><small class="muted">{{ k.code }} · {{ k.year }} / {{ k.set }}</small>
+{% for t in k.terms %}<h3 style="margin:14px 0 2px">{{ t.label }}</h3>
+{% for r in t.rows %}<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line,#ddd)"><span>{{ r.subject }}</span><b>{% if r.grade is not none %}{{ r.grade }} <small>{{ r.result }}</small>{% else %}<small class="muted">wala pa</small>{% endif %}</b></div>{% endfor %}
+<div style="display:flex;justify-content:space-between;gap:10px;padding-top:10px"><b>{% if t.complete %}Total (average){% else %}Incomplete ({{ t.done }} of {{ t.rows|length }}){% endif %}</b>{% if t.complete %}<b>{{ t.total }} · {{ t.result }}</b>{% endif %}</div>{% endfor %}
+</section>

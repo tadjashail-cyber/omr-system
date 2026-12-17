@@ -11,8 +11,6 @@
 <div class="quick-grid">
   <a class="quick q-blue" href="{{ url_for('students',course=c.id) }}"><b>{{ icon('cap') }}All students</b><span>View, correct, move or remove records</span></a>
   <a class="quick q-blue" href="{{ url_for('teachers',course=c.id) }}"><b>{{ icon('users') }}Teachers</b><span>Accounts and assignments</span></a>
-  <a class="quick q-green" href="{{ url_for('results',course=c.id) }}"><b>{{ icon('book') }}Academic records</b><span>Draft and published grades</span></a>
-  <a class="quick q-green" href="{{ url_for('subject_summary',course=c.id) }}"><b>{{ icon('chart') }}Subject grades</b><span>Computed per student</span></a>
 </div>
 <div class="two-col">
 <section class="panel"><h2>Course Admin</h2>

@@ -4,6 +4,8 @@
   <div class="stu-hero-txt"><div class="eyebrow">MY RECORDS</div><h1>{{ st.full_name }}</h1>
     <div class="stu-meta"><span class="chip mono">{{ st.student_code }}</span><span class="chip">{{ st.course_name }}</span>{% if st.year_level and st.class_set %}<span class="chip">{{ st.year_level }} · {{ st.class_set }}</span>{% else %}<span class="chip warn">Waiting for your teacher to place you in a class</span>{% endif %}</div></div>
 </section>
+{% if card %}{% set k = card %}<h2>Final grade</h2>{% include '_final_card.html' %}{% endif %}
+
 
 {% if not_reg %}<div class="notice notice-soft">{{ icon('alert') }}<span>You are not yet registered for <b>School Year {{ sy }}</b>. <a href="{{ url_for('signup', role='student') }}">Register again</a> with the same full name, course, Student ID and email so you stay in the class list.</span></div>
 {% elif req_wait %}<div class="notice notice-soft">{{ icon('info') }}<span>Your registration for <b>{{ st.req_year }} · {{ st.req_set }}</b> (School Year {{ sy }}) is waiting for a teacher's approval.</span></div>{% endif %}
