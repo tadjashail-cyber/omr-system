@@ -981,8 +981,11 @@ def edit_student(sid):
             cid = new_c
         if u['role'] == 'teacher' and not any(assignment_allows(x, s['course_id'], year, None, cset) for x in teacher_assignments(conn, u)): raise ValueError('That year level / class set is outside your assignment.')
         if u['role'] == 'admin' and not admin_allows(conn, u, s['course_id'], year, cset): raise ValueError('That year level / class set is outside your authorised scope.')
+        sem = f.get('semester', '')
+        if sem and sem not in PROMO_SEMS: raise ValueError('Choose a valid semester.')
+        sem = sem or student_sem(s)
         sy_ = current_sy(conn) if (year, cset) != (s['year_level'], s['class_set']) else s['school_year']
-        conn.execute('UPDATE students SET full_name=?, student_code=?, year_level=?, class_set=?, email=?, course_id=?, school_year=? WHERE id=?', (name, code, year, cset, email, cid, sy_, sid))
+        conn.execute('UPDATE students SET full_name=?, student_code=?, year_level=?, class_set=?, semester=?, email=?, course_id=?, school_year=? WHERE id=?', (name, code, year, cset, sem, email, cid, sy_, sid))
         conn.commit(); flash('Student record updated.', 'success')
     except ValueError as e: flash(str(e), 'error')
     except IntegrityError: flash('Duplicate Student ID or email.', 'error')
@@ -997,7 +1000,8 @@ def approve_student(sid):
     if not s: abort(404)
     if not has_request(s): flash('This registration was already handled.', 'success'); return redirect(url_for('students'))
     if not can_review_student(conn, u, s): abort(404)
-    conn.execute("UPDATE students SET year_level=req_year, class_set=req_set, reg_status='approved', req_year=NULL, req_set=NULL, school_year=? WHERE id=? AND req_year IS NOT NULL", (current_sy(conn), sid))
+    sy = current_sy(conn)
+    conn.execute("UPDATE students SET semester=CASE WHEN COALESCE(school_year,'')<>? THEN '1st Semester' ELSE COALESCE(semester,'1st Semester') END, year_level=req_year, class_set=req_set, reg_status='approved', req_year=NULL, req_set=NULL, school_year=? WHERE id=? AND req_year IS NOT NULL", (sy, sy, sid))
     conn.commit(); flash(f"{s['full_name']} was approved and added to {s['req_year']} \u00b7 {s['req_set']}.", 'success')
     return redirect(url_for('students'))
 
@@ -1036,17 +1040,37 @@ def place_student(sid):
 
 # ---- Promote to Next Year (teacher) ---------------------------------------------------------------------------
 NEXT_YEAR = {'1st Year': '2nd Year', '2nd Year': '3rd Year', '3rd Year': '4th Year'}
+PROMO_SEMS = ['1st Semester', '2nd Semester']
+
+
+def student_sem(s):
+    """The student's current semester (older rows without one count as 1st Semester)."""
+    try: v = s['semester']
+    except (KeyError, IndexError): v = None
+    return v if v in PROMO_SEMS else PROMO_SEMS[0]
+
+
+def next_step(s):
+    """Where one promotion takes the student: 1st Sem -> 2nd Sem (same year), 2nd Sem -> next year, 1st Sem.
+    Returns (year, semester) or None when the student already finished 4th Year, 2nd Semester."""
+    year, sem = s['year_level'], student_sem(s)
+    if sem == PROMO_SEMS[0]: return year, PROMO_SEMS[1]
+    if year in NEXT_YEAR: return NEXT_YEAR[year], PROMO_SEMS[0]
+    return None
 
 
 def _promotable(conn, u, ids):
-    """Students the teacher may promote: placed, approved, not 4th Year, and inside one of the teacher's own assignments."""
+    """Students the teacher may promote: placed, approved, not finished (4th Year, 2nd Semester), and inside one of the teacher's own assignments."""
     asg = [a for a in teacher_assignments(conn, u) if a['year_level'] != 'ALL' or a['class_set'] != 'ALL' or True]
-    ok, skipped = [], []
+    ok, skipped = [], []; sy = current_sy(conn)
     for i in ids:
         s_ = conn.execute('SELECT * FROM students WHERE id=?', (i,)).fetchone()
         if not s_ or is_pending(s_) or is_unplaced(s_) or s_['course_id'] != u['course_id']: skipped.append((s_, 'not available')); continue
         if not any(assignment_allows(a, s_['course_id'], s_['year_level'], None, s_['class_set']) for a in asg): skipped.append((s_, 'not in your assigned class')); continue
-        if s_['year_level'] not in NEXT_YEAR: skipped.append((s_, 'already in 4th Year (cannot be promoted further)')); continue
+        step = next_step(s_)
+        if step is None: skipped.append((s_, 'already finished 4th Year, 2nd Semester (cannot be promoted further)')); continue
+        if step[0] != s_['year_level'] and not is_stale(s_, sy):     # moving up a Year Level needs the new School Year, or the new year's records would mix with the old year's
+            skipped.append((s_, 'the Course Admin must start the new School Year first (Year-end Cleanup) before students move to the next Year Level')); continue
         ok.append(s_)
     return ok, skipped
 
@@ -1054,7 +1078,8 @@ def _promotable(conn, u, ids):
 @app.route('/students/promote', methods=['POST'])
 @roles('teacher')
 def promote_students():
-    """Step 1 (stage=review): show a confirmation screen.  Step 2 (stage=apply): update Year Level (+ optional Class Set) in ONE transaction."""
+    """Step 1 (stage=review): show a confirmation screen.  Step 2 (stage=apply): move each student ONE step in ONE transaction.
+    1st Semester -> 2nd Semester of the same year; 2nd Semester -> 1st Semester of the next year (Class Set optional, year change only)."""
     u = current_user(); conn = db(); f = request.form
     ids = list(dict.fromkeys(int(x) for x in f.getlist('ids') if x.isdigit()))
     if not ids: flash('Select at least one student to promote.', 'error'); return redirect(url_for('students'))
@@ -1063,19 +1088,29 @@ def promote_students():
     if new_set and new_set not in SETS: flash('Choose a valid class set.', 'error'); return redirect(url_for('students'))
     if f.get('stage') != 'apply':
         if not ok: flash('None of the selected students can be promoted: ' + '; '.join(f"{s_['full_name'] if s_ else '?'} ({why})" for s_, why in skipped), 'error'); return redirect(url_for('students'))
-        return render_template('promote_confirm.html', ok=ok, skipped=skipped, next_year=NEXT_YEAR, new_set=new_set)
+        steps = {s_['id']: next_step(s_) for s_ in ok}
+        return render_template('promote_confirm.html', ok=ok, skipped=skipped, steps=steps, sem_of=student_sem, new_set=new_set)
     if skipped: flash('Nothing was changed. Some selected students cannot be promoted: ' + '; '.join(f"{s_['full_name'] if s_ else '?'} ({why})" for s_, why in skipped), 'error'); return redirect(url_for('students'))
-    now = datetime.now().isoformat(); sy = current_sy(conn)
+    now = datetime.now().isoformat(); sy = current_sy(conn); moved_sem = moved_year = 0
     try:
         for s_ in ok:
-            ty, ts = NEXT_YEAR[s_['year_level']], (new_set or s_['class_set'])
-            cur = conn.execute('UPDATE students SET year_level=?, class_set=?, school_year=? WHERE id=? AND year_level=?', (ty, ts, sy, s_['id'], s_['year_level']))
+            ty, tsem = next_step(s_); from_sem = student_sem(s_)
+            year_changes = ty != s_['year_level']
+            ts = (new_set or s_['class_set']) if year_changes else s_['class_set']     # the Class Set only changes together with the year
+            cur = conn.execute('UPDATE students SET year_level=?, class_set=?, semester=?, school_year=? WHERE id=? AND year_level=? AND COALESCE(semester,?)=?',
+                               (ty, ts, tsem, sy, s_['id'], s_['year_level'], PROMO_SEMS[0], from_sem))
             if cur.rowcount != 1: raise RuntimeError('A student record changed while promoting.')
-            conn.execute('INSERT INTO promotion_log(student_id,teacher_id,from_year,from_set,to_year,to_set,created_at) VALUES(?,?,?,?,?,?,?)', (s_['id'], u['id'], s_['year_level'], s_['class_set'], ty, ts, now))
+            conn.execute('INSERT INTO promotion_log(student_id,teacher_id,from_year,from_set,to_year,to_set,from_sem,to_sem,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                         (s_['id'], u['id'], s_['year_level'], s_['class_set'], ty, ts, from_sem, tsem, now))
+            if year_changes: moved_year += 1
+            else: moved_sem += 1
         conn.commit()
     except Exception:
         conn.rollback(); flash('Promotion failed. No student was changed.', 'error'); return redirect(url_for('students'))
-    flash(f'{len(ok)} student(s) promoted. Student IDs, accounts and all earlier exam records were kept.', 'success')
+    parts = []
+    if moved_sem: parts.append(f'{moved_sem} moved to 2nd Semester')
+    if moved_year: parts.append(f'{moved_year} moved to the next Year Level (1st Semester)')
+    flash(f"{len(ok)} student(s) promoted: {'; '.join(parts)}. Student IDs, accounts and all earlier exam records were kept.", 'success')
     return redirect(url_for('students'))
 
 
@@ -1087,7 +1122,7 @@ def keep_students():
     picked = {int(x) for x in request.form.getlist('ids') if x.isdigit()}
     ids = [s['id'] for s in visible_students(u, active=active_assignment()) if s['id'] in picked and is_stale(s, sy) and not has_request(s)]
     if ids:
-        conn.execute(f'UPDATE students SET school_year=? WHERE id {_in(ids)}', (sy, *ids)); conn.commit()
+        conn.execute(f"UPDATE students SET school_year=?, semester='1st Semester' WHERE id {_in(ids)}", (sy, *ids)); conn.commit()
         flash(f'{len(ids)} student(s) kept in the same year and registered for School Year {sy}.', 'success')
     else:
         flash('Tick at least one student who is not yet registered for this school year.', 'error')

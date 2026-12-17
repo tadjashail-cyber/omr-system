@@ -373,6 +373,11 @@ CREATE TABLE IF NOT EXISTS db_backups(
 ALTER TABLE subjects ADD COLUMN IF NOT EXISTS year_level TEXT;
 ALTER TABLE subjects ADD COLUMN IF NOT EXISTS semester TEXT;
 
+-- students move 1st Semester -> 2nd Semester -> next Year Level (existing students start at 1st Semester)
+ALTER TABLE students ADD COLUMN IF NOT EXISTS semester TEXT NOT NULL DEFAULT '1st Semester';
+ALTER TABLE promotion_log ADD COLUMN IF NOT EXISTS from_sem TEXT;
+ALTER TABLE promotion_log ADD COLUMN IF NOT EXISTS to_sem TEXT;
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_assign_class_subject ON teacher_assignments(course_id, year_level, class_set, upper(subject_code))
     WHERE subject_code IS NOT NULL AND subject_code<>'';
 """
