@@ -4,7 +4,7 @@
   <div class="stu-hero-txt"><div class="eyebrow">MY RECORDS</div><h1>{{ st.full_name }}</h1>
     <div class="stu-meta"><span class="chip mono">{{ st.student_code }}</span><span class="chip">{{ st.course_name }}</span>{% if st.year_level and st.class_set %}<span class="chip">{{ st.year_level }} · {{ st.class_set }}</span>{% else %}<span class="chip warn">Waiting for your teacher to place you in a class</span>{% endif %}</div></div>
 </section>
-{% if card %}{% set k = card %}<h2>Final grade</h2>{% include '_final_card.html' %}{% endif %}
+{% for label, title, cards in card_sems %}<h2>Final Record · {{ title }}</h2>{% for k in cards %}{% include '_final_card.html' %}{% endfor %}{% endfor %}
 
 
 {% if not_reg %}<div class="notice notice-soft">{{ icon('alert') }}<span>You are not yet registered for <b>School Year {{ sy }}</b>. <a href="{{ url_for('signup', role='student') }}">Register again</a> with the same full name, course, Student ID and email so you stay in the class list.</span></div>
@@ -13,5 +13,6 @@
 <section class="panel">{{ empty('book','No released examination records yet','Your teacher has not released any examination scores for you. Check back later.') }}</section>
 {% else %}
 <div class="notice notice-soft">{{ icon('info') }}<span>Showing <b>{{ total }}</b> released examination record{{ '' if total==1 else 's' }}. These are your <b>examination scores</b> (Quiz, Unit Test, Mock Exam, Exam). They are not your official subject grade. Tap an examination to see your correct and incorrect items.</span></div>
-{{ cat_boxes(boxes, cats, analysis=('my_exam_analysis', {})) }}
+<h2 style="margin-top:22px">Examination scores</h2><p class="muted">Kept apart from your final record, one section per semester.</p>
+{% for label, bx in boxes_sem %}<section class="panel" style="margin-top:12px"><h2>{{ {'1st Semester':'First Semester','2nd Semester':'Second Semester'}.get(label, label) }}</h2>{{ cat_boxes(bx, cats, analysis=('my_exam_analysis', {})) }}</section>{% endfor %}
 {% endif %}{% endblock %}

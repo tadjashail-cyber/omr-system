@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% from '_macros.html' import icon %}{% block content %}
+<div class="page-head"><div><div class="eyebrow">{{ eyebrow }}</div><h1>{{ title }}</h1><p class="muted">{{ lead }}</p></div></div>
+<section class="panel"><h2>Step 1 · Save a copy first</h2>
+<p class="muted">The students and all their records are saved to your device before anything changes. Laptop: Excel. Phone: PDF.</p>
+<form method="post" action="{{ url_for('students_backup_export') }}">{{ csrf() }}<input type="hidden" name="why" value="{{ why }}">{% for s in studs %}<input type="hidden" name="ids" value="{{ s.id }}">{% endfor %}
+<button class="btn primary" name="fmt" value="xlsx" data-fmt-btn data-save-first data-target="#apply-form">{{ icon('download') }}<span data-phone-text="Save to PDF">Save to Excel</span></button></form></section>
+<section class="panel"><h2>Step 2 · Confirm</h2>
+<div class="table-wrap"><table><thead><tr><th>Student ID</th><th>Name</th><th>Now</th>{% if promote_to %}<th>After</th>{% endif %}</tr></thead><tbody>
+{% for s in studs %}<tr><td><b>{{ s.student_code }}</b></td><td>{{ s.full_name }}</td><td>{{ s.year_level or '—' }} · {{ s.class_set or '—' }}</td>{% if promote_to %}<td><b>{{ promote_to[s.year_level] }} · {{ new_set or s.class_set }}</b></td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+<form method="post" action="{{ action_url }}" id="apply-form" data-confirm="{{ title }}: {{ studs|length }} student(s). Continue?">{{ csrf() }}<input type="hidden" name="saved" value="0">
+{% for k, v in hidden.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% for s in studs %}<input type="hidden" name="ids" value="{{ s.id }}">{% endfor %}
+{% if sets %}<label style="max-width:320px">Class Set after promotion (optional)<select name="new_set"><option value="">Keep the same Class Set</option>{% for st in sets %}<option value="{{ st }}" {% if new_set==st %}selected{% endif %}>{{ st }}</option>{% endfor %}</select></label><p class="muted">You can still edit any student's set later in Students.</p>{% endif %}
+<div class="actions" style="margin-top:12px"><a class="btn" href="{{ cancel_url }}">Cancel</a><button class="btn {{ 'danger' if danger else 'primary' }}" disabled data-needs-save>{{ action_label }} ({{ studs|length }})</button></div>
+<p class="muted" style="margin-top:8px">The button turns on after you press Save.</p></form></section>{% endblock %}

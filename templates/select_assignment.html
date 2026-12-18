@@ -1,6 +1,6 @@
 {% extends 'base.html' %}{% block content %}<section class="auth-card wide" style="margin:auto"><div class="eyebrow">TEACHER DASHBOARD</div><h1>Select your class</h1>
-<p class="muted">Only the Year Levels, Subjects and Class Sets assigned to you are listed. You can switch anytime.</p>
+<p class="muted">Only the Year Levels, Subjects and Class Sets assigned to you in the chosen semester are listed. Change the semester at the top.</p>
 {% if mine %}<form method="post" class="form-grid">{{ csrf() }}{% for a in mine %}<button class="quick q-blue span2" name="assignment_id" value="{{ a.id }}" type="submit" style="text-align:left"><b>{{ a.year_level }} · {{ a.class_set }}</b><span>{{ a|sl if a.subject not in ('*','ALL') else 'All subjects (old assignment)' }}</span></button>{% endfor %}</form>
-{% elif not legacy %}<div class="notice"><b>No assignment yet</b><p>You are not assigned to any Year Level and Subject yet. Ask your Course Admin to assign them to you.</p></div>{% endif %}
+{% elif not legacy %}<div class="notice"><b>No assignment yet</b><p>You have no Year Level and Subject in this semester yet. Ask your Course Admin to assign them to you.</p></div>{% endif %}
 {% if legacy %}<h2 style="margin-top:18px">Older account: choose any year and set</h2><form method="post">{{ csrf() }}<label>Year Level<select name="year_level" required>{% for y in years %}<option value="{{ y }}">{{ y }}</option>{% endfor %}</select></label><label>Class Set<select name="class_set" required>{% for s in sets %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></label><button class="btn primary full">Continue to Dashboard</button></form>{% endif %}
 </section>{% endblock %}

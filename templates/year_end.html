@@ -8,6 +8,25 @@
 </div></div>
 
 <section class="panel">
+  <h2>{{ icon('cap') }} Promote students</h2>
+  <p class="muted" style="margin-top:4px">Only the Course Admin promotes. Order: 1) start the new school year (below), 2) promote. Promoted students count as registered, so they do not register again. Before promoting or deleting you are asked to save a copy (Excel on laptop, PDF on phone).{% if stale_n < studs|length %} <b>{{ studs|length - stale_n }}</b> student(s) here are already registered for {{ cur_sy }} and cannot be promoted yet.{% endif %}</p>
+  <div class="actions" style="margin:8px 0">{% for y in YEARS %}<a class="btn small {{ 'primary' if y==year }}" href="{{ url_for('year_end', year=y) }}">{{ y }} ({{ year_counts[y] }})</a>{% endfor %}</div>
+  <form method="get" class="inline-form"><input type="hidden" name="year" value="{{ year }}"><label>Search<input type="search" name="q" value="{{ q }}" placeholder="Name or Student ID"></label><button class="btn">Filter</button></form>
+  {% if studs %}
+  <form method="post" action="{{ url_for('year_end_action') }}">{{ csrf() }}<input type="hidden" name="year" value="{{ year }}">
+    <div class="actions" style="margin:10px 0">
+      <label style="margin:0"><input type="checkbox" data-check-all-ids> Select all</label>
+      {% if next_year %}<button class="btn primary" name="action" value="promote">{{ icon('arrow') }}Promote to {{ next_year }}</button><button class="btn" name="action" value="keep">{{ icon('check') }}Keep in {{ year }}</button>{% endif %}
+      <button class="btn danger" name="action" value="delete">{% if year=='4th Year' %}Graduate: save copy, then delete{% else %}Delete selected{% endif %}</button>
+    </div>
+    <div class="table-wrap"><table class="cards"><thead><tr><th></th><th>Student ID</th><th>Name</th><th>Set</th><th>School year</th></tr></thead><tbody>
+    {% for s in studs %}<tr><td class="pick"><input type="checkbox" name="ids" value="{{ s.id }}" aria-label="Select {{ s.full_name }}"></td><td data-label="Student ID"><b>{{ s.student_code }}</b></td><td data-label="Name">{{ s.full_name }}</td><td data-label="Set">{{ s.class_set }}</td><td data-label="School year">{{ s.school_year or '—' }}{% if s.school_year != cur_sy %} <span class="pill warn">not re-registered</span>{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </form>
+  {% else %}<p class="muted" style="margin-top:10px">No students in {{ year }}.</p>{% endif %}
+</section>
+
+<section class="panel">
   <h2>{{ icon('calendar') }} School Year {{ sy }}</h2>
   <p class="muted" style="margin-top:4px">{% if started %}Started on {{ started }}. {% endif %}Start a new school year, or remove one. Students are never deleted here.</p>
   {% if me.role=='admin' %}
@@ -24,12 +43,13 @@
   {% if deletable %}
   <details class="sy-start">
     <summary class="btn small">{{ icon('x') }}Delete a school year</summary>
-    <form method="post" action="{{ url_for('delete_school_year') }}" class="form-grid" style="margin-top:12px">
-      {{ csrf() }}
-      <label>School year<select name="school_year">{% for y in deletable %}<option value="{{ y }}">{{ y }}{{ ' (current)' if y == sy }}</option>{% endfor %}</select></label>
+    <form method="post" action="{{ url_for('delete_school_year') }}" id="delyear-form" class="form-grid" style="margin-top:12px">
+      {{ csrf() }}<input type="hidden" name="saved" value="0">
+      <label>School year<select name="school_year" data-reset-save>{% for y in deletable %}<option value="{{ y }}">{{ y }}{{ ' (current)' if y == sy }}</option>{% endfor %}</select></label>
       <label>Type DELETE<input name="confirm" autocomplete="off" required></label>
-      <div class="span2 notice notice-soft" style="margin:0">{{ icon('info') }}<span>Students are never deleted. <b>Current year:</b> the system goes back to the previous year and keeps all records (hidden grades stay hidden until released again). <b>Old year:</b> its examinations and scores in your course are permanently deleted.</span></div>
-      <button class="btn danger span2">Delete school year</button>
+      <div class="span2 notice notice-soft" style="margin:0">{{ icon('info') }}<span>Students are never deleted. <b>Current year:</b> the system goes back to the previous year and keeps all records. <b>Old year:</b> its examinations and scores in your course are permanently deleted: save a copy first (Excel on laptop, PDF on phone).</span></div>
+      <button class="btn span2" formaction="{{ url_for('save_school_year') }}" name="fmt" value="xlsx" data-fmt-btn data-save-first data-target="#delyear-form">{{ icon('download') }}<span data-phone-text="Save to PDF">Save to Excel</span></button>
+      <button class="btn danger span2" data-needs-save disabled>Delete school year</button>
     </form>
   </details>
   {% endif %}
