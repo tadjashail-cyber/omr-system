@@ -196,3 +196,52 @@ body.lg-leave .login{animation:hf-leave .42s cubic-bezier(.4,0,.6,1) forwards}
   html .sidebar nav .nav-label{padding:12px 10px 3px;font-size:9.5px;letter-spacing:1.4px}
   html .sidebar nav .nav-label:first-of-type{padding-top:6px}
 }
+
+/* ===== Scanner feedback: shutter flash, "Captured" chip, laser sweep, alignment chip, Passed pill ===== */
+.flash{position:absolute;inset:0;z-index:6;background:#fff;pointer-events:none;opacity:0}
+.cap-chip{position:absolute;z-index:7;left:50%;top:calc(18px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:inline-flex;align-items:center;gap:7px;background:var(--ok);color:#fff;font-weight:700;font-size:15px;padding:8px 16px 8px 12px;border-radius:99px;box-shadow:0 6px 20px #0b5c3366;pointer-events:none}
+.cap-chip svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.laser{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden;background:#0b3d911f}
+.laser i{position:absolute;left:0;right:0;top:50%;height:3px;background:linear-gradient(90deg,transparent,#5eead4 14%,#fff 50%,#5eead4 86%,transparent);box-shadow:0 0 14px 4px #2dd4bf99,0 0 44px 14px #2dd4bf40}
+.fig-wrap{position:relative}
+.mark-chip{position:absolute;left:8px;top:8px;background:var(--ok);color:#fff;font-weight:700;font-size:12px;line-height:1;padding:7px 11px;border-radius:99px;box-shadow:0 4px 12px #0b5c3355}
+.rem-pill{font-size:15px;padding:4px 14px}
+
+@media (prefers-reduced-motion:no-preference){
+  @keyframes omr-flash{0%{opacity:.9}100%{opacity:0}}
+  @keyframes omr-chip{0%{opacity:0;transform:translateX(-50%) translateY(-10px) scale(.7)}60%{opacity:1;transform:translateX(-50%) scale(1.07)}100%{opacity:1;transform:translateX(-50%)}}
+  @keyframes omr-freeze{0%{transform:scale(1.025)}100%{transform:scale(1)}}
+  @keyframes omr-laser{from{top:0}to{top:calc(100% - 3px)}}
+  @keyframes omr-pop{0%{opacity:0;transform:scale(.4)}60%{opacity:1;transform:scale(1.18)}100%{transform:none}}
+  .flash{animation:omr-flash .4s ease-out forwards}
+  .cap-chip{animation:omr-chip .45s cubic-bezier(.2,1.2,.4,1) backwards}
+  .cam img.shot:not(.hide){animation:omr-freeze .3s ease-out}
+  .laser i{animation:omr-laser 1.5s ease-in-out infinite alternate}
+  .mark-chip{animation:omr-pop .55s cubic-bezier(.2,1.4,.4,1) .35s backwards}
+  .pill.pop{animation:omr-pop .6s cubic-bezier(.2,1.5,.4,1) backwards}
+}
+@media (prefers-reduced-motion:reduce){.flash{display:none}}
+
+/* ===== Add to Home Screen banner (phones only) ===== */
+.a2hs{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:90;max-width:460px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 12px 40px #0b2a5b40;display:flex;gap:12px;align-items:flex-start}
+@media(max-width:600px){body:has(.tabbar) .a2hs{bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
+.a2hs img{width:44px;height:44px;border-radius:10px;flex:none}
+.a2hs-body{flex:1;min-width:0}
+.a2hs-body b{display:block;color:var(--navy);font-size:15px}
+.a2hs-body p{margin:2px 0 0;font-size:13.5px;line-height:1.4;color:var(--muted)}
+.a2hs-body p svg{width:16px;height:16px;vertical-align:-3px;fill:none;stroke:var(--blue2);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.a2hs-act{display:flex;gap:8px;margin-top:10px}
+.a2hs-act .btn{min-height:38px;padding:7px 14px;font-size:14px}
+.a2hs-x{position:absolute;right:6px;top:4px;border:0;background:none;font-size:20px;line-height:1;color:var(--muted);padding:8px;cursor:pointer}
+@media (prefers-reduced-motion:no-preference){
+  @keyframes a2hs-in{from{opacity:0;transform:translateY(24px)}}
+  .a2hs{animation:a2hs-in .5s cubic-bezier(.2,.8,.3,1) backwards}
+}
+@media print{.a2hs{display:none!important}}
+
+/* ===== Green = correct, red = wrong (answer cells + legend under the sheet picture) ===== */
+.ans.right{background:var(--ok-bg);border-color:#7fd1a1}.ans.right b{color:var(--ok-fg)}
+.ans.wrong{background:var(--bad-bg);border-color:#f0a8a2}.ans.wrong b{color:var(--bad-fg)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 3px 0 6px;vertical-align:-1px}
+.legend i.g{background:#3caa14}.legend i.r{background:#dc1e1e}
+@media (prefers-reduced-motion:no-preference){.ans{transition:background-color .25s,border-color .25s}}
