@@ -3,6 +3,14 @@
 This is the **online** build of the current local version. Everything new in the local version is in here, on top of
 the online-only parts (Neon/PostgreSQL, Render, login CAPTCHA + Blocked Logins, SEO / robots / sitemap, `/healthz`).
 
+## Latest changes (promote / semesters / export)
+- **Teacher**: no more Promote. A Semester switch at the top (dropdown on laptop, buttons on phone) shows only the semesters in which the teacher has subjects; the side menu lists only that semester's classes / subjects.
+- **Course Admin**: Subjects can be added AND edited (name, code, year, semester; assignments, exams and records follow the change). Only the Course Admin promotes students, inside Year-end Cleanup: pick one by one or Select All, Promote 1st->2nd->3rd->4th Year, Keep in same year, Delete; 4th Year = Graduate (save a copy, then delete). Promoted students count as registered for the school year.
+- **Save first**: promote, delete (student, selected students, school year) show "Save to Excel / PDF" and the action only turns on after it. A database backup is also taken.
+- **Final records** are separate per semester (System Admin: Final Record First / Second Semester; students see them and their exam scores per semester, apart from each other).
+- **Export**: laptop = Excel, phone = PDF (new `exporter.py`).
+- Removed: teacher promote screens, the per-student semester field, the duplicate `static/js/mnt_user-data_outputs_scanner.js`.
+
 ## Latest fixes
 - Year-end Cleanup "Delete" now saves a copy of the student data first (table `db_backups`, newest 5), like the local version. Restore with `python restore_backup.py`.
 - Fixed: a student with a saved Grade Calculator draft could not be deleted.

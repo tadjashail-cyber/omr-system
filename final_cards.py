@@ -62,3 +62,17 @@ def build_cards(conn, course_ids, school_year):
                 terms.append({'label': label, 'rows': part, 'done': len(done), 'complete': complete, 'total': total, 'result': remarks_for(total, c)})
             cards.append({'name': s['full_name'], 'code': s['student_code'], 'year': year, 'set': cset, 'terms': terms})
     return cards
+
+
+SEM_TITLE = {'1st Semester': 'First Semester', '2nd Semester': 'Second Semester', 'Summer': 'Summer', NO_SEM: NO_SEM}
+
+
+def split_by_sem(cards, always=False):
+    """[(label, title, [card with ONE semester])]: every semester gets its own list, so 1st and 2nd Semester are never mixed.
+    always=True keeps the 1st and 2nd Semester sections even when empty."""
+    out = []
+    for label in SEMESTERS + [NO_SEM]:
+        part = [dict(k, terms=[t]) for k in cards for t in k['terms'] if t['label'] == label]
+        if part or (always and label in SEMESTERS[:2]):
+            out.append((label, SEM_TITLE[label], part))
+    return out

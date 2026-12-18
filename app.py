@@ -10,7 +10,8 @@ from access import *
 try: from models import backup_db as _backup_db
 except ImportError: _backup_db = None
 from omr.generator import make_answer_sheet
-from final_cards import build_cards, final_scopes, SEMESTERS
+from final_cards import build_cards, final_scopes, split_by_sem, SEMESTERS, NO_SEM
+from exporter import make_file
 from omr.grading import cfg, grade_for, remarks_for, subject_grade, category_grades, course_grading, course_formula, individual_cats, class_scopes, CATEGORIES
 from omr import layout as LAYOUT
 
@@ -81,6 +82,34 @@ def active_assignment():
     return db().execute('SELECT * FROM teacher_assignments WHERE id=? AND teacher_id=?', (session['assignment_id'], u['id'])).fetchone()
 
 
+def _teacher_assign_rows(conn, u):
+    """[(assignment, semester-or-None)] of the teacher's real assignments. The semester comes from the Course Admin's subject list."""
+    subs = conn.execute('SELECT name,code,semester FROM subjects WHERE course_id=?', (u['course_id'],)).fetchall()
+    by_code = {(x['code'] or '').upper(): x['semester'] for x in subs}
+    by_name = {(x['name'] or '').strip().lower(): x['semester'] for x in subs}
+    out = []
+    for a in teacher_assignments(conn, u):
+        if a['year_level'] == 'ALL' or a['class_set'] == 'ALL': continue
+        sem = by_code.get((a['subject_code'] or '').upper()) if a['subject_code'] else by_name.get((a['subject'] or '').strip().lower())
+        out.append((a, sem if sem in SEMESTERS else None))
+    return out
+
+
+def teacher_sem_ctx(u):
+    """Semesters this teacher has subjects in, the semester being worked in, and the assignments of that semester only.
+    Old assignments whose subject has no semester are shown in every semester."""
+    if hasattr(g, '_tsem'): return g._tsem
+    rows = _teacher_assign_rows(db(), u)
+    sems = [x for x in SEMESTERS if any(s_ == x for _a, s_ in rows)]
+    chosen = session.get('sem')
+    if chosen not in sems:
+        cur = active_assignment()
+        cur_sem = next((s_ for a, s_ in rows if cur and a['id'] == cur['id']), None)
+        chosen = cur_sem if cur_sem in sems else (sems[0] if sems else None)
+    g._tsem = {'sems': sems, 'sem': chosen, 'assigns': [a for a, s_ in rows if s_ is None or s_ == chosen]}
+    return g._tsem
+
+
 def login_required(fn):
     @wraps(fn)
     def w(*a, **kw):
@@ -149,7 +178,7 @@ def inject():
             'sel_course': (sel_course() if u and u['role'] == 'system_admin' else None), 'now_year': datetime.now().year, 'csrf': csrf, 'csrf_token': lambda: session.setdefault('_csrf', secrets.token_hex(16)),
             'page_title': PAGE_TITLES.get(request.endpoint or ''), 'dev_name': os.environ.get('DEVELOPER_NAME', ''), 'contact_email': os.environ.get('CONTACT_EMAIL', 'tadjashail@gmail.com'),
             'gsc_token': os.environ.get('GOOGLE_SITE_VERIFICATION', ''), 'role_label': ROLE_LABEL, 'YEARS': YEARS, 'SETS': SETS, 'ACTIVITY_TYPES': ACTIVITY_TYPES, 'active': active_assignment() if u else None,
-            'school_year': current_sy(db()) if (u or st) else None,
+            'school_year': current_sy(db()) if (u or st) else None, 't_sem': teacher_sem_ctx(u) if (u and u['role'] == 'teacher') else None,
             'view_sy': view_sy() if (u or st) else None, 'year_options': year_options}
 
 
@@ -315,16 +344,17 @@ def logout(): session.clear(); return redirect(url_for('login'))
 @app.route('/select-assignment', methods=['GET', 'POST'])
 @roles('teacher', need_assignment=False)
 def select_assignment():
-    """Teacher dashboard entry: ONLY the Year Level / Subject / Class Set the teacher is assigned to can be chosen."""
+    """Teacher dashboard entry: ONLY the Year Level / Subject / Class Set of the chosen semester that are assigned to the teacher can be picked."""
     u = current_user(); conn = db()
-    mine = conn.execute("SELECT * FROM teacher_assignments WHERE teacher_id=? ORDER BY year_level, class_set, subject", (u['id'],)).fetchall()
-    legacy = [a for a in mine if a['year_level'] == 'ALL' or a['class_set'] == 'ALL']      # old accounts that were given every year / set
+    legacy = [a for a in teacher_assignments(conn, u) if a['year_level'] == 'ALL' or a['class_set'] == 'ALL']      # old accounts that were given every year / set
     if request.method == 'POST':
         aid = request.form.get('assignment_id', type=int)
         if aid:
-            row = conn.execute('SELECT * FROM teacher_assignments WHERE id=? AND teacher_id=?', (aid, u['id'])).fetchone()
-            if not row or row['year_level'] == 'ALL' or row['class_set'] == 'ALL': abort(404)
-            session['assignment_id'] = row['id']; return redirect(url_for('dashboard'))
+            hit = next(((a, s_) for a, s_ in _teacher_assign_rows(conn, u) if a['id'] == aid), None)
+            if not hit: abort(404)
+            session['assignment_id'] = aid
+            if hit[1]: session['sem'] = hit[1]
+            return redirect(url_for('dashboard'))
         year = request.form.get('year_level', ''); class_set = request.form.get('class_set', '')       # old accounts only
         if not legacy or year not in YEARS or class_set not in SETS: flash('Choose one of your assigned classes.', 'error')
         else:
@@ -336,10 +366,28 @@ def select_assignment():
                     conn.execute("INSERT OR IGNORE INTO teacher_assignments(teacher_id,course_id,year_level,subject,class_set) VALUES(?,?,?,'*',?)", (u['id'], u['course_id'], year, class_set)); conn.commit()
                     row = conn.execute("SELECT * FROM teacher_assignments WHERE teacher_id=? AND course_id=? AND year_level=? AND class_set=? AND subject='*'", (u['id'], u['course_id'], year, class_set)).fetchone()
                 session['assignment_id'] = row['id']; return redirect(url_for('dashboard'))
-    specific = [a for a in mine if a['year_level'] != 'ALL' and a['class_set'] != 'ALL']
+    specific = teacher_sem_ctx(u)['assigns']
     if request.method == 'GET' and len(specific) == 1 and not legacy and request.args.get('switch') != '1':
         session['assignment_id'] = specific[0]['id']; return redirect(url_for('dashboard'))
     return render_template('select_assignment.html', mine=specific, legacy=bool(legacy), years=YEARS, sets=SETS)
+
+
+@app.route('/switch-semester', methods=['POST'])
+@roles('teacher', need_assignment=False)
+def switch_semester():
+    """Teacher: move between 1st / 2nd Semester. Only the subjects of that semester stay in the class switcher."""
+    u = current_user(); sem = request.form.get('sem', ''); ctx = teacher_sem_ctx(u)
+    if sem not in ctx['sems']:
+        flash('You have no subject in that semester.', 'error'); return redirect(url_for('dashboard'))
+    session['sem'] = sem; g.pop('_tsem', None); ctx = teacher_sem_ctx(u)
+    ids = [x['id'] for x in ctx['assigns']]; cur = active_assignment()
+    if cur and cur['id'] in ids:
+        nxt = request.form.get('next', '')
+        return redirect(nxt if nxt.startswith('/') and not nxt.startswith('//') and '\\' not in nxt else url_for('dashboard'))
+    session.pop('assignment_id', None)
+    if len(ids) == 1:
+        session['assignment_id'] = ids[0]; return redirect(url_for('dashboard'))
+    return redirect(url_for('select_assignment', switch=1))
 
 
 @app.route('/change-password', methods=['GET', 'POST'])
@@ -884,30 +932,44 @@ def add_subject():
     return redirect(url_for('subjects_page', course=cid) if u['role'] == 'system_admin' else url_for('subjects_page'))
 
 
-@app.route('/subjects/<int:sid>/year', methods=['POST'])
+def _rename_in_settings(conn, cid, old, new):
+    """Published-grade switches remember the subject NAME: keep them pointing at the renamed subject."""
+    for key in [f'grades_scopes:{cid}'] + [r['key'] for r in conn.execute("SELECT key FROM settings WHERE key LIKE ?", (f'final_scopes:{cid}:%',)).fetchall()]:
+        r = conn.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
+        try: sc = json.loads(r['value']) if r else None
+        except ValueError: sc = None
+        if not sc: continue
+        sc = [[new if (x[0] or '').strip().lower() == old.strip().lower() else x[0], x[1], x[2]] for x in sc]
+        conn.execute('UPDATE settings SET value=? WHERE key=?', (json.dumps(sc), key))
+
+
+@app.route('/subjects/<int:sid>/edit', methods=['POST'])
 @roles('admin', 'system_admin')
-def set_subject_year(sid):
-    """Set the Year Level of a subject (for subjects added before year levels existed). Once a teacher is assigned, an
-    already-set year cannot be changed, so assignments never end up under the wrong year."""
+def edit_subject(sid):
+    """Change a subject's name, code, year level or semester. Teacher assignments, examinations and records that use it follow the change.
+    Once a teacher is assigned or has applied, an already-set Year Level cannot change (assignments would end up under the wrong year)."""
     u = current_user(); conn = db(); s_ = conn.execute('SELECT * FROM subjects WHERE id=?', (sid,)).fetchone()
     if not s_ or (u['role'] == 'admin' and s_['course_id'] != u['course_id']): abort(404)
-    year = request.form.get('year_level', '')
-    if year not in YEARS: flash('Choose a Year Level.', 'error')
+    f = request.form; name = ' '.join(f.get('subject_name', '').split()); code = _clean_code(f.get('subject_code')); year = f.get('year_level', ''); sem = f.get('semester', ''); cid = s_['course_id']
+    used = conn.execute('SELECT (SELECT COUNT(*) FROM teacher_assignments WHERE course_id=? AND upper(subject_code)=upper(?))+(SELECT COUNT(*) FROM teacher_requests WHERE subject_id=?) n', (cid, s_['code'], sid)).fetchone()['n']
+    if year not in YEARS: flash('Choose the Year Level of the subject.', 'error')
+    elif sem not in SEMESTERS: flash('Choose the Semester of the subject.', 'error')
+    elif not name: flash('Enter the Subject Name.', 'error')
+    elif not code: flash('Enter the Subject Code.', 'error')
+    elif len(name) > 80 or not CODE_RE.match(code): flash('Subject Name max 80 characters. Subject Code: letters, numbers, space, dash or dot (max 20).', 'error')
+    elif conn.execute('SELECT 1 FROM subjects WHERE course_id=? AND upper(code)=? AND id<>?', (cid, code, sid)).fetchone(): flash('That Subject Code already exists in this course.', 'error')
+    elif s_['year_level'] and s_['year_level'] != year and used: flash('This subject is already assigned or requested under its current Year Level, so the Year Level cannot be changed.', 'error')
     else:
-        used = conn.execute('SELECT (SELECT COUNT(*) FROM teacher_assignments WHERE course_id=? AND upper(subject_code)=upper(?))+(SELECT COUNT(*) FROM teacher_requests WHERE subject_id=?) n', (s_['course_id'], s_['code'], sid)).fetchone()['n']
-        if s_['year_level'] and s_['year_level'] != year and used: flash('This subject is already assigned or requested under its current Year Level, so the Year Level cannot be changed.', 'error')
-        else: conn.execute('UPDATE subjects SET year_level=? WHERE id=?', (year, sid)); conn.commit(); flash(f"{s_['name']} ({s_['code']}) is now under {year}.", 'success')
-    return redirect(request.referrer or url_for('subjects_page'))
-
-
-@app.route('/subjects/<int:sid>/semester', methods=['POST'])
-@roles('admin', 'system_admin')
-def set_subject_semester(sid):
-    u = current_user(); conn = db(); s_ = conn.execute('SELECT * FROM subjects WHERE id=?', (sid,)).fetchone()
-    if not s_ or (u['role'] == 'admin' and s_['course_id'] != u['course_id']): abort(404)
-    sem = request.form.get('semester', '')
-    if sem not in SEMESTERS: flash('Choose a Semester.', 'error')
-    else: conn.execute('UPDATE subjects SET semester=? WHERE id=?', (sem, sid)); conn.commit(); flash(f"{s_['name']} is now under {sem}.", 'success')
+        old_name, old_code = s_['name'], s_['code']
+        try:
+            conn.execute('UPDATE subjects SET name=?, code=?, year_level=?, semester=? WHERE id=?', (name, code, year, sem, sid))
+            if (name, code) != (old_name, old_code):
+                for tb in ('teacher_assignments', 'exams', 'grade_records', 'calc_grades'):
+                    conn.execute(f'UPDATE {tb} SET subject=?, subject_code=? WHERE course_id=? AND upper(subject_code)=upper(?)', (name, code, cid, old_code))
+                if name != old_name: _rename_in_settings(conn, cid, old_name, name)
+            conn.commit(); flash(f'Subject updated: {name} ({code}) · {year} · {sem}.', 'success')
+        except IntegrityError:
+            conn.rollback(); flash('That Subject Code is already in use.', 'error')
     return redirect(request.referrer or url_for('subjects_page'))
 
 
@@ -943,8 +1005,7 @@ def students():
         if args.get('set') in SETS: rows = [s for s in rows if s['class_set'] == args['set']]
         if args.get('placed') == 'no': rows = [s for s in rows if is_unplaced(s)]
     cn = {c['id']: c['name'] for c in conn.execute('SELECT * FROM courses')}
-    counts = {r['student_id']: r['n'] for r in conn.execute('SELECT student_id, COUNT(*) n FROM grade_records GROUP BY student_id')}
-    return render_template('students.html', rows=rows, cn=cn, counts=counts, args=args, pending=pending_students(u), unplaced=unplaced_students(u) if u['role'] == 'teacher' else [])
+    return render_template('students.html', rows=rows, cn=cn, args=args, pending=pending_students(u), unplaced=unplaced_students(u) if u['role'] == 'teacher' else [])
 
 
 def _student_or_404(sid):
@@ -981,11 +1042,8 @@ def edit_student(sid):
             cid = new_c
         if u['role'] == 'teacher' and not any(assignment_allows(x, s['course_id'], year, None, cset) for x in teacher_assignments(conn, u)): raise ValueError('That year level / class set is outside your assignment.')
         if u['role'] == 'admin' and not admin_allows(conn, u, s['course_id'], year, cset): raise ValueError('That year level / class set is outside your authorised scope.')
-        sem = f.get('semester', '')
-        if sem and sem not in PROMO_SEMS: raise ValueError('Choose a valid semester.')
-        sem = sem or student_sem(s)
         sy_ = current_sy(conn) if (year, cset) != (s['year_level'], s['class_set']) else s['school_year']
-        conn.execute('UPDATE students SET full_name=?, student_code=?, year_level=?, class_set=?, semester=?, email=?, course_id=?, school_year=? WHERE id=?', (name, code, year, cset, sem, email, cid, sy_, sid))
+        conn.execute('UPDATE students SET full_name=?, student_code=?, year_level=?, class_set=?, email=?, course_id=?, school_year=? WHERE id=?', (name, code, year, cset, email, cid, sy_, sid))
         conn.commit(); flash('Student record updated.', 'success')
     except ValueError as e: flash(str(e), 'error')
     except IntegrityError: flash('Duplicate Student ID or email.', 'error')
@@ -1001,7 +1059,7 @@ def approve_student(sid):
     if not has_request(s): flash('This registration was already handled.', 'success'); return redirect(url_for('students'))
     if not can_review_student(conn, u, s): abort(404)
     sy = current_sy(conn)
-    conn.execute("UPDATE students SET semester=CASE WHEN COALESCE(school_year,'')<>? THEN '1st Semester' ELSE COALESCE(semester,'1st Semester') END, year_level=req_year, class_set=req_set, reg_status='approved', req_year=NULL, req_set=NULL, school_year=? WHERE id=? AND req_year IS NOT NULL", (sy, sy, sid))
+    conn.execute("UPDATE students SET year_level=req_year, class_set=req_set, reg_status='approved', req_year=NULL, req_set=NULL, school_year=? WHERE id=? AND req_year IS NOT NULL", (sy, sid))
     conn.commit(); flash(f"{s['full_name']} was approved and added to {s['req_year']} \u00b7 {s['req_set']}.", 'success')
     return redirect(url_for('students'))
 
@@ -1038,107 +1096,68 @@ def place_student(sid):
     return redirect(url_for('students'))
 
 
-# ---- Promote to Next Year (teacher) ---------------------------------------------------------------------------
+# ---- shared by promote / delete: which students may this person change, and the "save a copy first" file -------
 NEXT_YEAR = {'1st Year': '2nd Year', '2nd Year': '3rd Year', '3rd Year': '4th Year'}
-PROMO_SEMS = ['1st Semester', '2nd Semester']
+SAVE_WHY = {'promote': 'Students promoted to the next year', 'delete': 'Students deleted', 'graduate': 'Graduating students (4th Year)', 'year': 'School year cleared'}
 
 
-def student_sem(s):
-    """The student's current semester (older rows without one count as 1st Semester)."""
-    try: v = s['semester']
-    except (KeyError, IndexError): v = None
-    return v if v in PROMO_SEMS else PROMO_SEMS[0]
-
-
-def next_step(s):
-    """Where one promotion takes the student: 1st Sem -> 2nd Sem (same year), 2nd Sem -> next year, 1st Sem.
-    Returns (year, semester) or None when the student already finished 4th Year, 2nd Semester."""
-    year, sem = s['year_level'], student_sem(s)
-    if sem == PROMO_SEMS[0]: return year, PROMO_SEMS[1]
-    if year in NEXT_YEAR: return NEXT_YEAR[year], PROMO_SEMS[0]
-    return None
-
-
-def _promotable(conn, u, ids):
-    """Students the teacher may promote: placed, approved, not finished (4th Year, 2nd Semester), and inside one of the teacher's own assignments."""
-    asg = [a for a in teacher_assignments(conn, u) if a['year_level'] != 'ALL' or a['class_set'] != 'ALL' or True]
-    ok, skipped = [], []; sy = current_sy(conn)
-    for i in ids:
+def _manageable_students(u, ids):
+    """The students out of `ids` that this staff member may manage (same scope rules as the Students list)."""
+    conn = db(); out = []
+    for i in dict.fromkeys(ids):
         s_ = conn.execute('SELECT * FROM students WHERE id=?', (i,)).fetchone()
-        if not s_ or is_pending(s_) or is_unplaced(s_) or s_['course_id'] != u['course_id']: skipped.append((s_, 'not available')); continue
-        if not any(assignment_allows(a, s_['course_id'], s_['year_level'], None, s_['class_set']) for a in asg): skipped.append((s_, 'not in your assigned class')); continue
-        step = next_step(s_)
-        if step is None: skipped.append((s_, 'already finished 4th Year, 2nd Semester (cannot be promoted further)')); continue
-        if step[0] != s_['year_level'] and not is_stale(s_, sy):     # moving up a Year Level needs the new School Year, or the new year's records would mix with the old year's
-            skipped.append((s_, 'the Course Admin must start the new School Year first (Year-end Cleanup) before students move to the next Year Level')); continue
-        ok.append(s_)
-    return ok, skipped
+        if not s_: continue
+        if u['role'] != 'system_admin':
+            if s_['course_id'] != u['course_id'] or not can_see_student(conn, u, s_): continue
+            if u['role'] == 'teacher' and not is_unplaced(s_):
+                a = active_assignment()
+                if not a or not assignment_allows(a, s_['course_id'], s_['year_level'], None, s_['class_set']): continue
+        out.append(s_)
+    return out
 
 
-@app.route('/students/promote', methods=['POST'])
-@roles('teacher')
-def promote_students():
-    """Step 1 (stage=review): show a confirmation screen.  Step 2 (stage=apply): move each student ONE step in ONE transaction.
-    1st Semester -> 2nd Semester of the same year; 2nd Semester -> 1st Semester of the next year (Class Set optional, year change only)."""
-    u = current_user(); conn = db(); f = request.form
-    ids = list(dict.fromkeys(int(x) for x in f.getlist('ids') if x.isdigit()))
-    if not ids: flash('Select at least one student to promote.', 'error'); return redirect(url_for('students'))
-    ok, skipped = _promotable(conn, u, ids)
-    new_set = f.get('new_set', '')
-    if new_set and new_set not in SETS: flash('Choose a valid class set.', 'error'); return redirect(url_for('students'))
-    if f.get('stage') != 'apply':
-        if not ok: flash('None of the selected students can be promoted: ' + '; '.join(f"{s_['full_name'] if s_ else '?'} ({why})" for s_, why in skipped), 'error'); return redirect(url_for('students'))
-        steps = {s_['id']: next_step(s_) for s_ in ok}
-        return render_template('promote_confirm.html', ok=ok, skipped=skipped, steps=steps, sem_of=student_sem, new_set=new_set)
-    if skipped: flash('Nothing was changed. Some selected students cannot be promoted: ' + '; '.join(f"{s_['full_name'] if s_ else '?'} ({why})" for s_, why in skipped), 'error'); return redirect(url_for('students'))
-    now = datetime.now().isoformat(); sy = current_sy(conn); moved_sem = moved_year = 0
-    try:
-        for s_ in ok:
-            ty, tsem = next_step(s_); from_sem = student_sem(s_)
-            year_changes = ty != s_['year_level']
-            ts = (new_set or s_['class_set']) if year_changes else s_['class_set']     # the Class Set only changes together with the year
-            cur = conn.execute('UPDATE students SET year_level=?, class_set=?, semester=?, school_year=? WHERE id=? AND year_level=? AND COALESCE(semester,?)=?',
-                               (ty, ts, tsem, sy, s_['id'], s_['year_level'], PROMO_SEMS[0], from_sem))
-            if cur.rowcount != 1: raise RuntimeError('A student record changed while promoting.')
-            conn.execute('INSERT INTO promotion_log(student_id,teacher_id,from_year,from_set,to_year,to_set,from_sem,to_sem,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
-                         (s_['id'], u['id'], s_['year_level'], s_['class_set'], ty, ts, from_sem, tsem, now))
-            if year_changes: moved_year += 1
-            else: moved_sem += 1
-        conn.commit()
-    except Exception:
-        conn.rollback(); flash('Promotion failed. No student was changed.', 'error'); return redirect(url_for('students'))
-    parts = []
-    if moved_sem: parts.append(f'{moved_sem} moved to 2nd Semester')
-    if moved_year: parts.append(f'{moved_year} moved to the next Year Level (1st Semester)')
-    flash(f"{len(ok)} student(s) promoted: {'; '.join(parts)}. Student IDs, accounts and all earlier exam records were kept.", 'success')
-    return redirect(url_for('students'))
+def _students_sheets(conn, studs):
+    """Excel / PDF content of the "save a copy" file: the students and every grade record they have."""
+    ids = [x['id'] for x in studs]; by = {x['id']: x for x in studs}
+    cn = {c['id']: c['name'] for c in conn.execute('SELECT id,name FROM courses')}
+    rows1 = [[x['student_code'], x['full_name'], x['email'] or '', cn.get(x['course_id'], ''), x['year_level'] or '', x['class_set'] or '', x['school_year'] or ''] for x in studs]
+    recs = conn.execute(f'SELECT * FROM grade_records WHERE student_id {_in(ids)} ORDER BY student_id, school_year, subject, COALESCE(record_date, created_at), id', ids).fetchall() if ids else []
+    rows2 = [[by[r['student_id']]['student_code'], by[r['student_id']]['full_name'], r['school_year'] or '', r['year_level'] or '', r['class_set'] or '', r['subject'], r['subject_code'] or '', r['activity_name'], r['activity_type'],
+              r['record_date'] or '', r['earned'], r['total'], r['computed_grade'], r['remarks'] or '', r['status']] for r in recs]
+    return [('Students', ['Student ID', 'Full Name', 'Email', 'Course', 'Year Level', 'Class Set', 'School Year'], rows1, (14, 28, 30, 22, 11, 10, 12)),
+            ('Records', ['Student ID', 'Full Name', 'School Year', 'Year', 'Set', 'Subject', 'Code', 'Activity', 'Type', 'Date', 'Earned', 'Total', 'Grade', 'Remarks', 'Status'], rows2, (13, 24, 11, 9, 8, 20, 9, 22, 11, 11, 7, 7, 7, 16, 10))]
 
 
-@app.route('/students/keep', methods=['POST'])
-@roles('teacher')
-def keep_students():
-    """Count the ticked students as registered for the current school year without changing their year level / set."""
-    u = current_user(); conn = db(); sy = current_sy(conn)
-    picked = {int(x) for x in request.form.getlist('ids') if x.isdigit()}
-    ids = [s['id'] for s in visible_students(u, active=active_assignment()) if s['id'] in picked and is_stale(s, sy) and not has_request(s)]
-    if ids:
-        conn.execute(f"UPDATE students SET school_year=?, semester='1st Semester' WHERE id {_in(ids)}", (sy, *ids)); conn.commit()
-        flash(f'{len(ids)} student(s) kept in the same year and registered for School Year {sy}.', 'success')
-    else:
-        flash('Tick at least one student who is not yet registered for this school year.', 'error')
-    return redirect(url_for('students'))
+@app.route('/students/backup-export', methods=['POST'])
+@roles('admin', 'system_admin', 'teacher')
+def students_backup_export():
+    """The "Save to Excel / PDF" button shown before a delete or promote: laptop = Excel, phone = PDF."""
+    u = current_user(); ids = [int(x) for x in request.form.getlist('ids') if x.isdigit()]
+    studs = _manageable_students(u, ids)
+    if not studs: abort(404)
+    title = SAVE_WHY.get(request.form.get('why'), 'Saved copy')
+    data, mt, name = make_file(request, title, _students_sheets(db(), studs), 'HFCFI_Saved_Copy_' + datetime.now().strftime('%Y-%m-%d'))
+    return send_file(io.BytesIO(data), mimetype=mt, as_attachment=True, download_name=name)
 
 
-@app.route('/students/<int:sid>/delete', methods=['POST'])
+@app.route('/students/<int:sid>/delete', methods=['GET', 'POST'])
 @roles('admin', 'system_admin', 'teacher')
 def delete_student(sid):
+    """GET: "save a copy first" screen.  POST: delete, only after the copy was saved."""
     conn = db(); s = _student_or_404(sid)
-    try:
-        _purge_student(conn, sid)
-        conn.commit(); flash(f"Student record deleted: {s['full_name']}.", 'success')
-    except DBError:
-        conn.rollback(); flash('Could not delete this student record.', 'error')
-    return redirect(request.referrer or url_for('students'))
+    if request.method == 'POST':
+        if request.form.get('saved') != '1':
+            flash('Save a copy of the records first, then delete.', 'error'); return redirect(url_for('delete_student', sid=sid))
+        try:
+            if _backup_db: _backup_db('pre-delete-student')
+            _purge_student(conn, sid)
+            conn.commit(); flash(f"Student record deleted: {s['full_name']}.", 'success')
+        except DBError:
+            conn.rollback(); flash('Could not delete this student record.', 'error')
+        return redirect(url_for('students'))
+    return render_template('save_confirm.html', studs=[s], why='delete', title='Delete student', eyebrow='DELETE',
+                           lead='This permanently deletes the student together with their grades and scanned results. Save a copy first.',
+                           action_url=url_for('delete_student', sid=sid), action_label='Delete student', hidden={}, cancel_url=url_for('students'), danger=True, sets=None)
 
 
 def _purge_student(conn, sid):
@@ -1150,13 +1169,95 @@ def _purge_student(conn, sid):
     conn.execute('DELETE FROM students WHERE id=?', (sid,))
 
 
-# ---- end-of-year cleanup ------------------------------------------------------
+# ---- end-of-year cleanup (Course Admin only): promote, keep, delete / graduate ----------------------------
 @app.route('/students/year-end')
 @roles('admin')
 def year_end():
-    conn = db(); sy = current_sy(conn)
+    u = current_user(); conn = db(); sy = current_sy(conn)
+    year = request.args.get('year') if request.args.get('year') in YEARS else YEARS[0]
+    q = (request.args.get('q') or '').strip().lower()
+    allv = [x for x in visible_students(u) if x['year_level'] in YEARS]
+    studs = [x for x in allv if x['year_level'] == year and (not q or q in (x['full_name'] or '').lower() or q in (x['student_code'] or '').lower())]
     return render_template('year_end.html', sy=sy, next_sy=next_school_year(sy), started=setting(conn, 'school_year_started'),
-                           deletable=[y for y in year_options() if y < sy or (y == sy and previous_year(conn, sy))])
+                           deletable=[y for y in year_options() if y < sy or (y == sy and previous_year(conn, sy))],
+                           year=year, studs=studs, q=q, next_year=NEXT_YEAR.get(year), year_counts={y: sum(1 for x in allv if x['year_level'] == y) for y in YEARS},
+                           stale_n=sum(1 for x in studs if is_stale(x, sy)), cur_sy=sy)
+
+
+@app.route('/students/year-end/action', methods=['POST'])
+@roles('admin')
+def year_end_action():
+    """promote: 1st -> 2nd -> 3rd -> 4th Year.  keep: same year again.  delete: remove (4th Year = graduate: save a copy, then delete).
+    Promote and delete first show the "save a copy" screen (Excel on a laptop, PDF on a phone) and run only after it."""
+    u = current_user(); conn = db(); f = request.form; sy = current_sy(conn)
+    action = f.get('action', ''); year = f.get('year', '')
+    if action not in ('promote', 'keep', 'delete'): abort(400)
+    back = redirect(url_for('year_end', year=year if year in YEARS else None))
+    ids = [int(x) for x in f.getlist('ids') if x.isdigit()]
+    studs = _manageable_students(u, ids)
+    if not studs: flash('Select at least one student first.', 'error'); return back
+    new_set = f.get('new_set', '')
+    if new_set and new_set not in SETS: flash('Choose a valid class set.', 'error'); return back
+    ok, skipped = [], []
+    for s_ in studs:
+        if action == 'delete': ok.append(s_); continue
+        if is_unplaced(s_): skipped.append((s_, 'not placed in a class yet')); continue
+        if has_request(s_): skipped.append((s_, 'has a waiting registration: approve or reject it in Students first')); continue
+        if action == 'promote' and s_['year_level'] not in NEXT_YEAR: skipped.append((s_, 'is in 4th Year: use Graduate (save a copy, then delete)')); continue
+        if not is_stale(s_, sy): skipped.append((s_, f'is already registered for School Year {sy}: start the new school year first (below)')); continue
+        ok.append(s_)
+    names = lambda rows: '; '.join(f"{x['full_name'] if x else '?'} ({why})" for x, why in rows)
+    if action != 'keep' and f.get('stage') != 'apply':
+        if not ok or (skipped and action == 'promote'):
+            flash(('Nothing selected can be promoted: ' if not ok else 'Remove these from your selection first: ') + names(skipped), 'error'); return back
+        grad = action == 'delete' and all(x['year_level'] == '4th Year' for x in ok)
+        label = {'promote': 'Promote to next year', 'delete': 'Graduate and delete' if grad else 'Delete'}[action]
+        return render_template('save_confirm.html', studs=ok, why='graduate' if grad else action, title=label, eyebrow='YEAR-END CLEANUP',
+                               lead={'promote': 'Each student moves ONE year up (1st to 2nd, 2nd to 3rd, 3rd to 4th). Student ID, account and all records are kept. They count as registered for School Year %s, so they do not register again.' % sy,
+                                     'delete': 'These students and all their grades and scanned results will be permanently deleted. Save the copy first: it is the only copy you will have.'}[action],
+                               action_url=url_for('year_end_action'), action_label=label, hidden={'action': action, 'year': year, 'stage': 'apply'},
+                               cancel_url=url_for('year_end', year=year if year in YEARS else None), danger=action == 'delete', sets=SETS if action == 'promote' else None, new_set=new_set,
+                               promote_to=NEXT_YEAR if action == 'promote' else None, skipped=skipped)
+    if action == 'keep':
+        if not ok: flash('Nobody to keep: ' + (names(skipped) or 'select students first.'), 'error'); return back
+        conn.execute(f'UPDATE students SET school_year=? WHERE id {_in([x["id"] for x in ok])}', (sy, *[x['id'] for x in ok])); conn.commit()
+        flash(f'{len(ok)} student(s) kept in the same year and registered for School Year {sy}.' + (f' Not included: {names(skipped)}.' if skipped else ''), 'success'); return back
+    if skipped: flash('Nothing was changed. ' + names(skipped), 'error'); return back
+    if f.get('saved') != '1': flash('Save a copy of the records first (Excel / PDF), then confirm.', 'error'); return back
+    try:
+        if _backup_db: _backup_db('pre-promote' if action == 'promote' else 'pre-delete-students')
+        if action == 'promote':
+            now = datetime.now().isoformat()
+            for s_ in ok:
+                ty = NEXT_YEAR[s_['year_level']]; ts = new_set or s_['class_set']
+                cur = conn.execute('UPDATE students SET year_level=?, class_set=?, school_year=? WHERE id=? AND year_level=?', (ty, ts, sy, s_['id'], s_['year_level']))
+                if cur.rowcount != 1: raise RuntimeError('A student record changed while promoting.')
+                conn.execute('INSERT INTO promotion_log(student_id,teacher_id,from_year,from_set,to_year,to_set,created_at) VALUES(?,?,?,?,?,?,?)', (s_['id'], u['id'], s_['year_level'], s_['class_set'], ty, ts, now))
+            msg = f'{len(ok)} student(s) promoted. They now appear in their new year level (same class set unless you changed it) and in the subjects of that year.'
+        else:
+            for s_ in ok: _purge_student(conn, s_['id'])
+            msg = f'{len(ok)} student(s) deleted.'
+        conn.commit(); flash(msg, 'success')
+    except Exception:
+        conn.rollback(); flash('This failed and no student was changed.', 'error')
+    return back
+
+
+@app.route('/students/year-end/save-year', methods=['POST'])
+@roles('admin')
+def save_school_year():
+    """"Save a copy" of a school year's examinations and scores before the Course Admin deletes that year."""
+    u = current_user(); conn = db(); t = (request.form.get('school_year') or '').strip()
+    if not valid_school_year(t): abort(400)
+    ex = 'SELECT id FROM exams WHERE school_year=? AND course_id=?'
+    recs = conn.execute(f'SELECT g.*, s.full_name, s.student_code FROM grade_records g JOIN students s ON s.id=g.student_id WHERE (g.school_year=? AND g.course_id=?) OR g.exam_id IN ({ex}) ORDER BY g.subject, s.full_name, COALESCE(g.record_date, g.created_at)', (t, u['course_id'], t, u['course_id'])).fetchall()
+    exams_ = conn.execute('SELECT e.*, us.full_name teacher_name FROM exams e JOIN users us ON us.id=e.teacher_id WHERE e.school_year=? AND e.course_id=? ORDER BY e.subject, COALESCE(e.exam_date, e.created_at)', (t, u['course_id'])).fetchall()
+    sheets = [('Examinations', ['Subject', 'Code', 'Examination', 'Type', 'Year', 'Set', 'Date', 'Items', 'Teacher'],
+               [[e['subject'], e['subject_code'] or '', e['exam_name'], e['exam_type'] or '', e['year_level'] or '', e['class_set'] or '', e['exam_date'] or '', e['item_count'], e['teacher_name']] for e in exams_], (22, 10, 26, 12, 9, 8, 11, 7, 22)),
+              ('Scores', ['Student ID', 'Student Name', 'Year', 'Set', 'Subject', 'Activity', 'Type', 'Date', 'Earned', 'Total', 'Grade', 'Remarks', 'Status'],
+               [[r['student_code'], r['full_name'], r['year_level'] or '', r['class_set'] or '', r['subject'], r['activity_name'], r['activity_type'], r['record_date'] or '', r['earned'], r['total'], r['computed_grade'], r['remarks'] or '', r['status']] for r in recs], (13, 24, 9, 8, 20, 22, 11, 11, 7, 7, 7, 16, 10))]
+    data, mt, name = make_file(request, f'School Year {t}: examinations and scores', sheets, f'HFCFI_SchoolYear_{t}')
+    return send_file(io.BytesIO(data), mimetype=mt, as_attachment=True, download_name=name)
 
 
 @app.route('/students/year-end/start', methods=['POST'])
@@ -1195,6 +1296,7 @@ def delete_school_year():
     if not valid_school_year(t) or t > sy: flash('Choose a school year to delete.', 'error'); return back
     prev = previous_year(conn, sy)
     if t == sy and not prev: flash('This is the only school year, so it cannot be deleted.', 'error'); return back
+    if t != sy and request.form.get('saved') != '1': flash('Save a copy of that school year first (Excel / PDF), then delete it.', 'error'); return back
     if _backup_db: _backup_db('pre-delete-school-year')
     if t == sy:      # undo the current year: nothing is lost, everything in it goes back to the previous year
         for tb in ('students', 'exams', 'grade_records'):
@@ -1713,7 +1815,7 @@ def subject_summary():
 def final_grades():
     conn = db()
     cards = build_cards(conn, scope_cids(current_user()), current_sy(conn))
-    return render_template('final_grades.html', cards=cards, sy=current_sy(conn))
+    return render_template('final_grades.html', by_sem=split_by_sem(cards, always=True), sy=current_sy(conn))
 
 
 @app.route('/final-grade-publish', methods=['POST'])
@@ -1817,8 +1919,6 @@ EXPORT_KINDS = {'teachers': 'Teachers', 'students': 'Students', 'exams': 'Examin
 @app.route('/results/export')
 @roles('admin', 'system_admin', 'teacher')
 def export_results():
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
     u = current_user(); a = active_assignment(); conn = db(); kind = request.args.get('what', '')
     if kind not in EXPORT_KINDS or (kind in ('records', 'grades') and u['role'] == 'system_admin') or (kind == 'teachers' and u['role'] not in ('admin', 'system_admin')) or (kind == 'exams' and u['role'] != 'teacher'):
         flash('Choose which record to export, then press Confirm.', 'error'); return redirect(url_for('dashboard' if u['role'] == 'system_admin' else 'results'))
@@ -1845,13 +1945,8 @@ def export_results():
         recs = _decorate(_records(u, a, args=request.args))
         rows = [[r['student_name'], r['student_code'], r['year_level'], r['class_set'], r['subject'], r['activity_name'], r['activity_type'], r['record_date'], r['earned'], r['total'], r['computed_grade'], r['remarks'], r['status']]
                 for r in sorted(recs, key=lambda r: (r['subject'], r['student_name'], r['record_date'] or ''))]
-    wb = Workbook(); ws = wb.active; ws.title = EXPORT_KINDS[kind]
-    ws.append(head)
-    for cell in ws[1]: cell.font = Font(bold=True, color='FFFFFF'); cell.fill = PatternFill('solid', fgColor='0B3D91')
-    for r in rows: ws.append(r)
-    for i, w in enumerate(widths): ws.column_dimensions[chr(65 + i)].width = w
-    out = io.BytesIO(); wb.save(out); out.seek(0)
-    return send_file(out, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True, download_name='HFCFI_' + EXPORT_KINDS[kind].replace(' ', '_') + '.xlsx')
+    data, mt, name = make_file(request, EXPORT_KINDS[kind], [(EXPORT_KINDS[kind], head, rows, widths)], 'HFCFI_' + EXPORT_KINDS[kind].replace(' ', '_'))
+    return send_file(io.BytesIO(data), mimetype=mt, as_attachment=True, download_name=name)
 
 
 # ---- student portal ------------------------------------------------------------
@@ -1866,7 +1961,11 @@ def my_records():
     total = sum(len(b['rows']) for bx in boxes.values() for b in bx.values())
     sy = current_sy(conn)
     vs = view_sy(); card = next((k for k in build_cards(conn, [st['course_id']], sy if vs == 'all' else vs) if k['code'] == st['student_code']), None)
-    resp = app.make_response(render_template('my_records.html', card=card, st=st, boxes=boxes, cats=EXAM_CATS, total=total, sy=sy,
+    sem_of = {(x['name'] or '').strip().lower(): x['semester'] for x in conn.execute('SELECT name,semester FROM subjects WHERE course_id=?', (st['course_id'],)).fetchall()}
+    boxes_sem = {}
+    for key, bx in boxes.items(): boxes_sem.setdefault(sem_of.get((key[0] or '').strip().lower()) if sem_of.get((key[0] or '').strip().lower()) in SEMESTERS else NO_SEM, {})[key] = bx
+    boxes_sem = [(lab, boxes_sem[lab]) for lab in SEMESTERS + [NO_SEM] if lab in boxes_sem]
+    resp = app.make_response(render_template('my_records.html', card_sems=split_by_sem([card])  if card else [], st=st, boxes_sem=boxes_sem, cats=EXAM_CATS, total=total, sy=sy,
                                              not_reg=is_stale(st, sy) and not is_pending(st) and not st['req_year'], req_wait=bool(st['req_year']) and not is_pending(st)))
     resp.headers['Cache-Control'] = 'no-store'
     return resp
