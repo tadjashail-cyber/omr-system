@@ -20,7 +20,7 @@
       <button class="btn danger" name="action" value="delete">{% if year=='4th Year' %}Graduate: save copy, then delete{% else %}Delete selected{% endif %}</button>
     </div>
     <div class="table-wrap"><table class="cards"><thead><tr><th></th><th>Student ID</th><th>Name</th><th>Set</th><th>School year</th></tr></thead><tbody>
-    {% for s in studs %}<tr><td class="pick"><input type="checkbox" name="ids" value="{{ s.id }}" aria-label="Select {{ s.full_name }}"></td><td data-label="Student ID"><b>{{ s.student_code }}</b></td><td data-label="Name">{{ s.full_name }}</td><td data-label="Set">{{ s.class_set }}</td><td data-label="School year">{{ s.school_year or '—' }}{% if s.school_year != cur_sy %} <span class="pill warn">not re-registered</span>{% endif %}</td></tr>{% endfor %}
+    {% for s in studs %}<tr><td class="pick"><input type="checkbox" name="ids" value="{{ s.id }}" aria-label="Select {{ s.full_name }}"></td><td data-label="Student ID"><b>{{ s.student_code }}</b></td><td data-label="Name">{{ s.full_name }}{% if irregular.get(s.id) %} <span class="pill warn" title="Keeps appearing in the extra subject(s) after promotion">irregular · {{ irregular[s.id] }} extra</span>{% endif %}</td><td data-label="Set">{{ s.class_set }}</td><td data-label="School year">{{ s.school_year or '—' }}{% if s.school_year != cur_sy %} <span class="pill warn">not re-registered</span>{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>
   </form>
   {% else %}<p class="muted" style="margin-top:10px">No students in {{ year }}.</p>{% endif %}

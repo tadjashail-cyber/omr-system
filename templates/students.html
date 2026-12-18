@@ -125,16 +125,19 @@
                 {% for x in extras.get(student.id, []) %}
                 <form method="post" action="{{ url_for('remove_extra_subject', sid=student.id, xid=x.id) }}" style="display:flex;gap:6px;align-items:center;margin:4px 0">{{ csrf() }}
                   <span class="pill {{ 'ok' if x.mode=='add' else 'warn' }}">{{ 'also takes' if x.mode=='add' else 'not taking' }}</span>
-                  <small>{{ x.subject_code or '' }} {{ x.subject }} · {{ x.year_level }} · {{ x.class_set }}</small>
-                  <button class="btn small danger" type="submit">Remove</button></form>
+                  <small>{{ x.subject_code or '' }} {{ x.subject }} · {{ x.year_level }} · {{ x.class_set }}{% if x.sem %} · {{ x.sem }}{% endif %}</small>
+                  {% if me.role != 'teacher' %}<button class="btn small danger" type="submit">Remove</button>{% endif %}</form>
                 {% endfor %}
+                {% if me.role != 'teacher' %}
                 <form method="post" action="{{ url_for('add_extra_subject', sid=student.id) }}" class="form-grid" style="margin-top:6px">{{ csrf() }}
-                  <label class="span2">Subject<select name="subject_id" required><option value="">Select</option>{% for sb in subj_map.get(student.course_id, []) %}<option value="{{ sb.id }}">{{ sb.code }} · {{ sb.name }}{% if sb.year %} ({{ sb.year }}){% endif %}</option>{% endfor %}</select></label>
+                  <label class="span2">Subject<select name="subject_id" required><option value="">Select</option>{% for sb in subj_map.get(student.course_id, []) %}<option value="{{ sb.id }}">{{ sb.code }} · {{ sb.name }}{% if sb.year %} ({{ sb.year }}{% if sb.sem %}, {{ sb.sem }}{% endif %}){% endif %}</option>{% endfor %}</select></label>
                   <label class="span2">Type<select name="mode"><option value="add">Also takes this subject (another year / set)</option><option value="skip">Not taking this subject (own class)</option></select></label>
                   <label>Year Level of subject<select name="year_level"><option value="">Select</option>{% for y in YEARS %}<option>{{ y }}</option>{% endfor %}</select></label>
                   <label>Class Set of subject<select name="class_set"><option value="">Select</option>{% for st in SETS %}<option>{{ st }}</option>{% endfor %}</select></label>
                   <button class="btn small span2" type="submit">Add irregular subject</button>
                 </form>
+                <small class="muted">The subject picks its own year level. The student keeps appearing in it even after promotion, until you remove it.</small>
+                {% else %}<small class="muted">Only the Course Admin can add or remove irregular subjects.</small>{% endif %}
               </div>
               {% endif %}
             </details>
