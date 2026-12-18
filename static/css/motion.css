@@ -196,15 +196,3 @@ body.lg-leave .login{animation:hf-leave .42s cubic-bezier(.4,0,.6,1) forwards}
   html .sidebar nav .nav-label{padding:12px 10px 3px;font-size:9.5px;letter-spacing:1.4px}
   html .sidebar nav .nav-label:first-of-type{padding-top:6px}
 }
-
-/* ===== Phone menu: frosted glass (the page behind shows through, softly blurred) ===== */
-@media(max-width:860px){
-  html .sidebar{background:rgba(10,36,82,.72);-webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);border-right:1px solid #ffffff33}
-  html .sidebar .who{border-color:#ffffff30}
-  html .sidebar nav a.on{background:#ffffff26}
-  html .sidebar nav a:hover{background:#ffffff1a}
-  html .sidebar nav .nav-label,html .sidebar .brand span,html .sidebar .who small{color:#c3d5f3}
-}
-@media(max-width:860px) and (prefers-reduced-transparency:reduce){
-  html .sidebar{background:var(--navy);-webkit-backdrop-filter:none;backdrop-filter:none}
-}
