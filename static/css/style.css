@@ -418,3 +418,11 @@ a.stat{text-decoration:none;color:inherit}
 
 /* generated password: show exactly what gets copied (no forced capitals) */
 #cred-pw,.cred input.mono{text-transform:none}
+
+/* teacher semester switch: dropdown on laptop, segmented buttons on phone */
+.sem-bar{display:flex;gap:10px;align-items:center;margin:0 0 12px}.sem-lbl{font-weight:600;font-size:13px;color:#475569}
+.sem-sel form,.sem-sel{margin:0}.sem-sel select{width:auto;min-width:180px}.sem-seg{display:none;margin:0}
+.sem-seg button{border:1px solid #c5cedd;background:#fff;color:#0b3d91;padding:9px 14px;font-weight:600}.sem-seg button:first-child{border-radius:999px 0 0 999px}.sem-seg button:last-child{border-radius:0 999px 999px 0}
+.sem-seg button.on{background:#0b3d91;color:#fff;border-color:#0b3d91}
+@media(max-width:860px){.sem-sel{display:none}.sem-seg{display:inline-flex}.sem-bar{position:sticky;top:0;z-index:5;background:var(--bg,#f4f7fb);padding:6px 0}}
+.assign select{width:100%;margin-top:4px;font-size:12px}
