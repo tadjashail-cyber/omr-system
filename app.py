@@ -1006,7 +1006,9 @@ def students():
         if args.get('placed') == 'no': rows = [s for s in rows if is_unplaced(s)]
     cn = {c['id']: c['name'] for c in conn.execute('SELECT * FROM courses')}
     extras = {}
-    for x in conn.execute('SELECT * FROM student_extra_subjects ORDER BY year_level, subject').fetchall(): extras.setdefault(x['student_id'], []).append(x)
+    sem_by = {(r['course_id'], (r['code'] or '').upper()): r['semester'] for r in conn.execute('SELECT course_id, code, semester FROM subjects')}
+    for x in conn.execute('SELECT * FROM student_extra_subjects ORDER BY year_level, subject').fetchall():
+        d = dict(x); d['sem'] = sem_by.get((x['course_id'], (x['subject_code'] or '').upper())) or ''; extras.setdefault(x['student_id'], []).append(d)      # sem = semester of that subject
     return render_template('students.html', rows=rows, cn=cn, args=args, pending=pending_students(u), unplaced=unplaced_students(u) if u['role'] == 'teacher' else [],
                            extras=extras, subj_map=subjects_map(conn))
 
@@ -1054,28 +1056,36 @@ def edit_student(sid):
 
 
 @app.route('/students/<int:sid>/extra-subject', methods=['POST'])
-@roles('admin', 'system_admin', 'teacher')
+@roles('admin', 'system_admin')
 def add_extra_subject(sid):
-    """Irregular student: add a subject from ANOTHER year level / set, or mark a home-class subject as not taken."""
+    """Irregular student (Course Admin only): add a subject from ANOTHER year level / set, or mark a home-class subject as not taken.
+    The 'add' stays on the student after promotion, so the student keeps appearing in that subject until the Course Admin removes it."""
     conn = db(); s = _student_or_404(sid); f = request.form
     try:
         sub = conn.execute('SELECT * FROM subjects WHERE id=? AND course_id=?', (f.get('subject_id', type=int), s['course_id'])).fetchone()
         if not sub: raise ValueError('Choose a subject.')
         mode = 'skip' if f.get('mode') == 'skip' else 'add'
-        if mode == 'skip': year, cset = s['year_level'], s['class_set']
+        if mode == 'skip':
+            if is_unplaced(s): raise ValueError('Place the student in a year level and class set first.')
+            if sub['year_level'] and sub['year_level'] != s['year_level']: raise ValueError(f"{sub['code']} is a {sub['year_level']} subject. A 'not taking' subject must belong to the student's own year level ({s['year_level']}).")
+            year, cset = s['year_level'], s['class_set']
         else:
-            year = f.get('year_level', ''); cset = f.get('class_set', '')
+            year = sub['year_level'] if sub['year_level'] in YEARS else f.get('year_level', '')      # the subject decides its own year level
+            cset = f.get('class_set', '')
             if year not in YEARS or cset not in SETS: raise ValueError('Choose the year level and class set of that subject.')
+            if f.get('year_level') and sub['year_level'] in YEARS and f.get('year_level') != sub['year_level']: raise ValueError(f"{sub['code']} belongs to {sub['year_level']}, not {f.get('year_level')}.")
             if (year, cset) == (s['year_level'], s['class_set']): raise ValueError('That is already the student\'s own class. Use it only for a subject of another year level / class set.')
         conn.execute('INSERT OR IGNORE INTO student_extra_subjects(student_id,course_id,year_level,class_set,subject_code,subject,mode,created_at) VALUES(?,?,?,?,?,?,?,?)',
                      (sid, s['course_id'], year, cset, sub['code'], sub['name'], mode, datetime.now().isoformat())); conn.commit()
-        flash(f"{s['full_name']} {'will also appear in' if mode == 'add' else 'is no longer listed in'} {sub['code']} \u00b7 {sub['name']} ({year} \u00b7 {cset}).", 'success')
+        flash(f"{s['full_name']} {'will also appear in' if mode == 'add' else 'is no longer listed in'} {sub['code']} \u00b7 {sub['name']} ({year} \u00b7 {cset}{', ' + sub['semester'] if sub['semester'] else ''}).", 'success')
+        if mode == 'add' and not conn.execute('SELECT 1 FROM teacher_assignments WHERE course_id=? AND year_level=? AND class_set=? AND upper(subject_code)=upper(?)', (s['course_id'], year, cset, sub['code'])).fetchone():
+            flash(f"Note: no teacher is assigned to {sub['code']} ({year} \u00b7 {cset}) yet. The student will show in that subject once a teacher is assigned.", 'info')
     except ValueError as e: flash(str(e), 'error')
     return redirect(request.referrer or url_for('students'))
 
 
 @app.route('/students/<int:sid>/extra-subject/<int:xid>/remove', methods=['POST'])
-@roles('admin', 'system_admin', 'teacher')
+@roles('admin', 'system_admin')
 def remove_extra_subject(sid, xid):
     conn = db(); _student_or_404(sid)
     conn.execute('DELETE FROM student_extra_subjects WHERE id=? AND student_id=?', (xid, sid)); conn.commit(); flash('Removed.', 'success')
@@ -1213,7 +1223,8 @@ def year_end():
     return render_template('year_end.html', sy=sy, next_sy=next_school_year(sy), started=setting(conn, 'school_year_started'),
                            deletable=[y for y in year_options() if y < sy or (y == sy and previous_year(conn, sy))],
                            year=year, studs=studs, q=q, next_year=NEXT_YEAR.get(year), year_counts={y: sum(1 for x in allv if x['year_level'] == y) for y in YEARS},
-                           stale_n=sum(1 for x in studs if is_stale(x, sy)), cur_sy=sy)
+                           stale_n=sum(1 for x in studs if is_stale(x, sy)), cur_sy=sy,
+                           irregular={r['student_id']: r['n'] for r in conn.execute("SELECT student_id, COUNT(*) n FROM student_extra_subjects WHERE mode='add' GROUP BY student_id")})
 
 
 @app.route('/students/year-end/action', methods=['POST'])
@@ -1737,16 +1748,26 @@ def results():
                            final_on=bool(a) and [a['subject'], a['year_level'], a['class_set']] in final_scopes(db(), a['course_id'], current_sy(db())))
 
 
+def _record_class(conn, s, a):
+    """(year level, class set) a grade record belongs to. Regular student: own class. Irregular student added to a subject of
+    another year / set: the class of that subject, so the teacher of that subject sees the record (and it survives promotion)."""
+    if assignment_allows(a, s['course_id'], s['year_level'], None, s['class_set']): return s['year_level'], s['class_set']
+    for r in extra_rows(conn, s['id']):
+        if r['mode'] == 'add' and assignment_allows(a, s['course_id'], r['year_level'], r['subject'], r['class_set']): return r['year_level'], r['class_set']
+    return s['year_level'], s['class_set']
+
+
 def _form_record(f, a, u, rid=None):
     conn = db(); sid = f.get('student_id', type=int); s = conn.execute('SELECT * FROM students WHERE id=?', (sid,)).fetchone()
-    if not s or not assignment_allows(a, s['course_id'], s['year_level'], None, s['class_set']): raise ValueError('Choose a student from your selected class.')
+    if not s or not in_active_class(conn, s, a): raise ValueError('Choose a student from your selected class.')
+    ry, rs = _record_class(conn, s, a)      # home class, or the class of the subject an irregular student was added to
     name = f.get('activity_name', '').strip(); typ = f.get('activity_type')
     if not name or typ not in ACTIVITY_TYPES: raise ValueError('Enter the activity name and type.')
     try: earned = float(f.get('earned')); total = float(f.get('total'))
     except (TypeError, ValueError): raise ValueError('Earned and total points must be numbers.')
     if total <= 0 or earned < 0 or earned > total: raise ValueError('Earned points must be between 0 and the total possible points.')
     c = cfg(conn, s['course_id']); gr = grade_for(earned, total, c)
-    return dict(student_id=sid, course_id=s['course_id'], year_level=s['year_level'], class_set=s['class_set'], subject=_subject_value(a, f), subject_code=(a['subject_code'] if (a['subject'] or '') not in ('*', 'ALL') else None), activity_name=name, activity_type=typ,
+    return dict(student_id=sid, course_id=s['course_id'], year_level=ry, class_set=rs, subject=_subject_value(a, f), subject_code=(a['subject_code'] if (a['subject'] or '') not in ('*', 'ALL') else None), activity_name=name, activity_type=typ,
                 record_date=f.get('record_date') or datetime.now().strftime('%Y-%m-%d'), earned=earned, total=total, computed_grade=gr, remarks=f.get('remarks', '').strip() or remarks_for(gr, c))
 
 

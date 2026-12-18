@@ -30,23 +30,31 @@ def build_cards(conn, course_ids, school_year):
         recs = {}
         for r in conn.execute('SELECT * FROM grade_records WHERE course_id=? AND school_year=? ORDER BY id', (cid, school_year)).fetchall():
             recs.setdefault(r['student_id'], []).append(dict(r))
+        extras = {}
+        for x in conn.execute('SELECT * FROM student_extra_subjects WHERE course_id=?', (cid,)).fetchall(): extras.setdefault(x['student_id'], []).append(x)
         for s in conn.execute('SELECT * FROM students WHERE course_id=? ORDER BY full_name', (cid,)).fetchall():
             mine = recs.get(s['id'], [])
             if not mine:
                 continue
-            year, cset = mine[-1]['year_level'], mine[-1]['class_set']
-            names = {}
+            # the card shows the student's OWN class; an irregular student's extra subject keeps the class of that subject
+            year, cset = (s['year_level'], s['class_set']) if (s['year_level'] and s['class_set']) else (mine[-1]['year_level'], mine[-1]['class_set'])
+            ex = extras.get(s['id'], [])
+            def skipped(sub): return any(x['mode'] == 'skip' and (x['subject'] or '').strip().lower() == sub.lower() for x in ex)
+            names = {}; where = {}                 # subject -> display name / (year level, class set) the subject is taken in
             for a in assigns:
                 sub = (a['subject'] or '').strip()
-                if sub not in ('', '*', 'ALL') and assignment_allows(a, cid, year, None, cset):
-                    names.setdefault(sub.lower(), sub)
+                if sub not in ('', '*', 'ALL') and assignment_allows(a, cid, year, None, cset) and not skipped(sub):
+                    names.setdefault(sub.lower(), sub); where.setdefault(sub.lower(), (year, cset))
+            for x in ex:                           # irregular: subject of a lower / other year the student still has to take (a slot with no grade yet)
+                if x['mode'] == 'add':
+                    k = (x['subject'] or '').strip().lower(); names.setdefault(k, (x['subject'] or '').strip()); where[k] = (x['year_level'], x['class_set'])
             for r in mine:
-                names.setdefault((r['subject'] or '').strip().lower(), (r['subject'] or '').strip())
+                k = (r['subject'] or '').strip().lower(); names.setdefault(k, (r['subject'] or '').strip()); where[k] = (r['year_level'], r['class_set'])   # the class the grade was recorded in
             rows = []
             for key, sub in sorted(names.items()):
                 v = [r for r in mine if (r['subject'] or '').strip().lower() == key]
-                grade = None
-                if v and _released(scopes, sub, year, cset) and all(r['status'] == 'published' for r in v):
+                sy_, sc_ = where.get(key, (year, cset)); grade = None
+                if v and _released(scopes, sub, sy_, sc_) and all(r['status'] == 'published' for r in v):
                     grade = subject_grade(v, c) if (c['weights'] or not c['saved']) else None
                 rows.append({'subject': sub, 'grade': grade, 'result': remarks_for(grade, c)})
             if not any(r['grade'] is not None for r in rows):
