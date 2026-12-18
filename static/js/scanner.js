@@ -175,20 +175,41 @@ async function grabStill(v) {
   return frame;
 }
 let capturing = false;
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+// shutter feedback: white flash + "Captured" chip, shown on the frozen photo
+function shutterFx() {
+  const cam = $('cam'); cam.querySelectorAll('.flash,.cap-chip').forEach(x => x.remove());
+  const f = document.createElement('div'); f.className = 'flash'; cam.appendChild(f);
+  const c = document.createElement('div'); c.className = 'cap-chip'; c.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Captured'; cam.appendChild(c);
+  setTimeout(() => f.remove(), 450);
+  return c;
+}
 async function capture() {
   const v = $('video'); if (!v.videoWidth || capturing) return;
   capturing = true; $('btnShot').disabled = true;
   try {
     const b = await grabStill(v); if (!b) throw new Error('empty');
-    blob = b; $('shot').src = URL.createObjectURL(b); $('shot').classList.remove('hide'); v.classList.add('hide'); $('guide').classList.add('hide'); $('camTip').classList.add('hide');
+    blob = b; buzz(15);
+    // freeze: the photo replaces the live picture at once (still full-screen) while the flash and chip play
+    $('shot').src = URL.createObjectURL(b); $('shot').classList.remove('hide'); v.classList.add('hide'); $('guide').classList.add('hide'); $('camTip').classList.add('hide');
+    const chip = shutterFx();
+    await wait(REDUCE ? 250 : 750);
+    chip.remove();
     stopCamera(); setLive(false);
     $('btnShot').classList.add('hide'); $('btnRetakeShot').classList.remove('hide'); $('btnContinue').classList.remove('hide');
     $('cam').scrollIntoView({behavior: 'smooth', block: 'center'});
   } catch (e) { $('camMsg').innerHTML = '<div class="alert error">Could not take the picture. Try again.</div>'; }
   finally { capturing = false; $('btnShot').disabled = false; }
 }
+// Continue: a laser line sweeps over the photo while it uploads and is processed
+function laser(on) {
+  const cam = $('cam'); cam.querySelectorAll('.laser').forEach(x => x.remove()); cam.classList.toggle('scanning', on);
+  if (on) { const l = document.createElement('div'); l.className = 'laser'; l.setAttribute('aria-hidden', 'true'); l.innerHTML = '<i></i>'; cam.appendChild(l); }
+}
 async function upload() {
-  if (!blob) return; $('btnContinue').disabled = true;
+  if (!blob) return; $('btnContinue').disabled = true; $('btnRetakeShot').disabled = true; laser(true);
   $('camMsg').innerHTML = '<div class="alert info"><span class="spin"></span> Cleaning and scanning the picture…</div>';
   try {
     if (!token) { S = await api('/scan/api/start', {exam_id: OMR.examId}); token = S.token; }
@@ -197,7 +218,7 @@ async function upload() {
     render(); 
   } catch (e) {
     $('camMsg').innerHTML = `<div class="alert error"><b>Could not use this picture.</b> ${esc(e.message)}<br>Tap <b>Retake</b> and capture again.</div>`;
-  } finally { $('btnContinue').disabled = false; }
+  } finally { laser(false); $('btnContinue').disabled = false; $('btnRetakeShot').disabled = false; }
 }
 $('btnOpen').onclick = openCamera; $('btnShot').onclick = capture; $('btnClose').onclick = closeCamera; $('btnTorch').onclick = toggleTorch; $('video').addEventListener('click', tapFocus); document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('cam').classList.contains('live')) closeCamera(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && stream) closeCamera(); }); $('btnRetakeShot').onclick = () => { blob = null; $('camMsg').innerHTML = ''; openCamera(); }; $('btnContinue').onclick = upload;
 $('gallery').onchange = e => { const f = e.target.files[0]; if (!f) return; blob = f; $('camMsg').innerHTML = '<div class="alert info">Gallery photo selected (backup method).</div>'; $('shot').src = URL.createObjectURL(f); $('shot').classList.remove('hide'); $('video').classList.add('hide'); $('guide').classList.add('hide'); $('camTip').classList.add('hide'); $('btnOpen').classList.add('hide'); $('btnContinue').classList.remove('hide'); $('btnRetakeShot').classList.remove('hide'); };
@@ -226,7 +247,7 @@ function render() {
   if (S.id_how === 'class-list' && S.id_state === 'matched') idHtml += '<div class="alert info">Some ID rows were unclear (' + esc(badRows.join(', ')) + '), but only one student in this class fits the other rows. <b>Confirm only if the name is correct.</b></div>';
   if (!st && S.id_state !== 'matched' && (S.id_candidates || []).length) idHtml += `<div class="alert info"><b>Closest students in this class:</b><div class="actions" style="margin-top:8px;flex-wrap:wrap">${S.id_candidates.map(c => `<button class="btn small cand" data-code="${esc(c.code)}">${esc(c.name)} · ${esc(c.code)}</button>`).join('')}</div><small class="muted">These students fit the clearly shaded rows. Tap the correct name.</small></div>`;
   if (S.id_conflict) idHtml += '<div class="alert error">Pages show different Student IDs. Make sure all pages belong to the same student.</div>';
-  const pagesHtml = S.pages.filter(p => p.scanned).map(p => `<figure><img src="${p.orig}?t=${Date.now()}" alt=""><figcaption>Page ${p.page}: original capture</figcaption></figure><figure><img src="${p.clean}?t=${Date.now()}" alt=""><figcaption>Page ${p.page}: cleaned & aligned · sharpness ${p.quality?.sharpness}, brightness ${p.quality?.brightness} · 4/4 alignment marks ✓</figcaption></figure>`).join('');
+  const pagesHtml = S.pages.filter(p => p.scanned).map(p => `<figure><img src="${p.orig}?t=${Date.now()}" alt=""><figcaption>Page ${p.page}: original capture</figcaption></figure><figure><div class="fig-wrap"><img class="clean-img" data-page="${p.page}" src="${p.clean}?t=${Date.now()}" alt=""><span class="mark-chip">4/4 alignment marks ✓</span></div><figcaption>Page ${p.page}: cleaned & aligned · <span class="legend"><i class="g"></i>correct <i class="r"></i>wrong</span> · sharpness ${p.quality?.sharpness}, brightness ${p.quality?.brightness}</figcaption></figure>`).join('');
   const warns = [...(cur.warnings || []), ...S.pages.flatMap(p => p.warnings || [])].map(w => `<div class="alert info">${esc(w)}</div>`).join('');
   const headerImgs = S.pages.filter(p => p.scanned && p.page === 1).map(p => `<figure><img src="${p.header}?t=${Date.now()}" alt=""><figcaption>Printed header — confirm it shows this examination (EX-${String(S.exam.id).padStart(6, '0')})</figcaption></figure>`).join('');
   R.innerHTML = `
@@ -238,7 +259,7 @@ function render() {
   <div class="panel"><h2>4 · Detected answers</h2><p class="muted" id="ansSummary"></p><div class="ans-grid" id="ansGrid"></div></div>
   <div class="panel"><h2>5 · Results</h2><div class="stats" id="gradeBox"></div>${S.existing ? `<div class="alert error"><b>A result already exists</b> for this student: ${S.existing.score}/${S.existing.total} (${S.existing.percentage}%) saved ${esc(S.existing.date)}. Saving requires replacing it.${S.existing.published ? ' <b>Its grade is already PUBLISHED; replacing it will return the grade to Draft until you publish it again.</b>' : ''}</div>` : ''}
     <div class="bar"><button class="btn" id="btnRetake">Retake picture</button><button class="btn" id="btnEditId2">Edit Student ID</button><button class="btn" id="btnCorrect">Correct detected answers</button><button class="btn" id="btnAgain">Review again</button><button class="btn success" id="btnSave">Confirm and save</button></div><div id="saveMsg"></div></div>`;
-  drawAnswers(); regrade(); bind();
+  cur.reveal = true; drawAnswers(); regrade(); bind();
 }
 function drawAnswers() {
   const g = $('ansGrid'); if (!g) return;
@@ -248,12 +269,52 @@ function drawAnswers() {
     return `<div class="ans ${flag ? 'flag' + (done ? ' done' : '') : ''} ${v === '' ? 'blank' : ''}"><b>${it.n}.</b><select data-i="${i}" aria-label="Item ${it.n}">${flag ? `<option value="?" ${v === '?' ? 'selected' : ''}>${it.status === 'multi' ? 'MULTI ' + esc(it.marks) : 'UNSURE'}</option>` : ''}<option value="" ${v === '' ? 'selected' : ''}>Blank</option>${(it.letters || 'ABCDE').split('').map(a => `<option ${v === a ? 'selected' : ''}>${a}</option>`).join('')}</select></div>`;
   }).join('');
   g.querySelectorAll('select').forEach(s => s.onchange = () => { const i = +s.dataset.i; cur.vals[i] = s.value; if (s.value !== '?') ack.add(S.items[i].n); else ack.delete(S.items[i].n); drawAnswers(); regrade(); });
+  paintAns();
   const n = S.items.filter(Boolean); const blank = cur.vals.filter(v => v === '').length, flagged = n.filter(it => (it.status === 'multi' || it.status === 'uncertain') && !ack.has(it.n)).length;
   $('ansSummary').innerHTML = `Unanswered: <b>${blank}</b> · Multiple/uncertain still to review: <b style="color:${flagged ? '#b42318' : '#14804a'}">${flagged}</b>. Unclear marks are never counted automatically — choose the answer or Blank.`;
 }
-let gt; function regrade() { clearTimeout(gt); gt = setTimeout(async () => {
+// green = correct, red = wrong on the answer cells, and on the bubbles of the sheet picture
+function paintAns() {
+  document.querySelectorAll('#ansGrid .ans').forEach((c, i) => { c.classList.toggle('right', cur.res?.[i] === 'right'); c.classList.toggle('wrong', cur.res?.[i] === 'wrong'); });
+}
+let markSeq = 0;
+async function markImages() {
+  const seq = ++markSeq;
+  for (const img of document.querySelectorAll('img.clean-img')) {
+    try {
+      const r = await fetch(`/scan/api/${token}/marked/${img.dataset.page}`, {method: 'POST', headers: {'X-CSRF-Token': CSRF, 'Content-Type': 'application/json'}, body: JSON.stringify({answers: cur.vals.map(v => v === '?' ? '' : v)})});
+      if (!r.ok || seq !== markSeq) continue;
+      const u = URL.createObjectURL(await r.blob()), old = img.dataset.blobUrl; img.src = u; img.dataset.blobUrl = u; if (old) URL.revokeObjectURL(old);
+    } catch (e) {}
+  }
+}
+let gt, lastRem = null;
+// numbers count up from 0, only when the result first appears (not on every answer edit)
+function countUp(el, to, dec) {
+  if (REDUCE || !isFinite(to)) { el.textContent = to.toFixed(dec); return; }
+  const t0 = performance.now(), D = 900;
+  const f = ts => { const p = Math.min((ts - t0) / D, 1); el.textContent = (to * (1 - Math.pow(1 - p, 3))).toFixed(dec); if (p < 1) requestAnimationFrame(f); };
+  el.textContent = (0).toFixed(dec); requestAnimationFrame(f);
+}
+function regrade() { clearTimeout(gt); gt = setTimeout(async () => {
   try { const g = await api(`/scan/api/${token}/grade`, {answers: cur.vals.map(v => v === '?' ? '' : v)});
-    $('gradeBox').innerHTML = [['Correct', g.correct], ['Incorrect', g.incorrect], ['Unanswered', g.unanswered], ['Score', `${g.score}/${g.total}`], ['Percentage', g.percentage + '%'], ['Grade', g.grade ?? '—'], ['Remarks', g.remarks ?? '—']].map(([k, v]) => `<div class="stat"><span>${k}</span><strong class="small-strong" style="font-size:22px">${esc(v)}</strong></div>`).join('');
+    const first = !!cur.reveal; cur.reveal = false;
+    const rem = g.remarks === 'Passed' || g.remarks === 'Failed' ? g.remarks : null;
+    const popRem = !!rem && (first || rem !== lastRem); lastRem = rem;
+    const cell = (k, v) => `<div class="stat"><span>${k}</span><strong class="small-strong" style="font-size:22px">${v}</strong></div>`;
+    const num = v => `<span data-cu>${esc(v)}</span>`;
+    $('gradeBox').innerHTML = [
+      cell('Correct', num(g.correct)), cell('Incorrect', num(g.incorrect)), cell('Unanswered', num(g.unanswered)),
+      cell('Score', `${num(g.score)}/${esc(g.total)}`), cell('Percentage', `${num(g.percentage)}%`),
+      cell('Grade', esc(g.grade ?? '—')),
+      cell('Remarks', rem ? `<span class="pill ${rem} rem-pill${popRem ? ' pop' : ''}">${rem}</span>` : esc(g.remarks ?? '—'))
+    ].join('');
+    if (first) $('gradeBox').querySelectorAll('[data-cu]').forEach(el => {
+      const raw = el.textContent.trim(), n = parseFloat(raw); if (!isFinite(n)) return;
+      countUp(el, n, (raw.split('.')[1] || '').length);
+    });
+    if (popRem) buzz(rem === 'Passed' ? [10, 40, 18] : 20);
+    cur.res = g.result || []; paintAns(); markImages();
   } catch (e) {} }, 150); }
 async function refresh() { S = await api(`/scan/api/${token}`); render(); }
 function showEdit() { $('editId').classList.remove('hide'); $('idInput').value = S.detected_id || 'COL-'; $('idInput').focus(); $('editId').scrollIntoView({behavior: 'smooth', block: 'center'}); }
