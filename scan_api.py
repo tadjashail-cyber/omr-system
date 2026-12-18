@@ -5,7 +5,7 @@ import cv2
 from flask import request, jsonify, render_template, send_file, abort, current_app
 from access import assignment_allows, can_see_student, enrolled_in
 from omr import layout as L
-from omr.scanner import process_page, compose_id
+from omr.scanner import process_page, compose_id, marked_image
 from omr import idmatch
 from omr.grader import grade_answers
 from omr.grading import cfg, grade_for, remarks_for
@@ -213,7 +213,23 @@ def register(app, D):
         d, e = get_draft(token); ans = (request.get_json(silent=True) or {}).get('answers') or []
         ans = clean_answers(ans, e)
         g_ = grade_answers(ans, key_of(e['id'])); c = cfg(db(), e['course_id']); gr = grade_for(g_['score'], g_['total'], c); g_['grade'] = gr; g_['remarks'] = remarks_for(gr, c)
+        key = key_of(e['id']); g_['result'] = ['right' if a and i < len(key) and a == key[i] else ('wrong' if a else '') for i, a in enumerate(ans)]   # per item, for the green / red colours
         return jsonify(g_)
+
+    @app.route('/scan/api/<token>/marked/<int:page>', methods=['POST'])
+    @roles('teacher')
+    def scan_marked(token, page):
+        """The cleaned page with every chosen bubble circled green (correct) or red (wrong), using the answers on the teacher's screen."""
+        d, e = get_draft(token)
+        if not 1 <= page <= L.page_count(e['item_count']): abort(404)
+        path = os.path.join(folder(token), f'p{page}_clean.jpg')
+        if not os.path.exists(path): abort(404)
+        ans = clean_answers((request.get_json(silent=True) or {}).get('answers'), e)
+        out = marked_image(cv2.imread(path), L.item_labels(e), page, ans, key_of(e['id']))
+        ok, buf = cv2.imencode('.jpg', out, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if not ok: abort(500)
+        r = current_app.response_class(buf.tobytes(), mimetype='image/jpeg'); r.headers['Cache-Control'] = 'no-store'
+        return r
 
     @app.route('/scan/api/<token>/save', methods=['POST'])
     @roles('teacher')

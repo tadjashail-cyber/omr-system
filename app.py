@@ -192,6 +192,13 @@ def headers(r):
     return r
 
 
+@app.route('/sw.js')
+def service_worker():   # must live at the site root so its scope covers the whole app
+    r = send_file(os.path.join(BASE, 'static', 'sw.js'), mimetype='application/javascript')
+    r.headers['Cache-Control'] = 'no-cache'; r.headers['Service-Worker-Allowed'] = '/'
+    return r
+
+
 @app.route('/healthz')
 def healthz(): return Response('ok', mimetype='text/plain')   # for Render health check and UptimeRobot: no database query, so Neon can still sleep
 
