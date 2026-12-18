@@ -53,6 +53,8 @@
     }
     btn.classList.remove('is-loading'); btn.classList.add('is-ok'); btn.innerHTML = CHECK + '<span>Signed in</span>';
     await wait(1300);
+    try { sessionStorage.setItem('hf-in', '1'); } catch (_) {}
+    document.body.classList.add('lg-leave'); await wait(420);   // fade the login screen out before opening the dashboard
     location.assign(url);
   }
 
