@@ -1,4 +1,5 @@
 // Show/hide password, mobile menu, confirm dialogs.
+const IS_PHONE = !!((navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));   // phone: PDF, laptop: Excel
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-pw]');
   if (t) { const i = t.parentElement.querySelector('input'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; t.textContent = show ? 'Hide' : 'Show'; }
@@ -23,7 +24,7 @@ document.addEventListener('submit', e => { const m = e.target.dataset.confirm; i
   ok.addEventListener('click', () => {
     if (!kind) return;
     const extra = (box.dataset.args || '').replace(/(^|&)what=[^&]*/g, '').replace(/^&/, '');
-    const url = box.dataset.url + '?what=' + encodeURIComponent(kind) + (extra ? '&' + extra : '');
+    const url = box.dataset.url + '?what=' + encodeURIComponent(kind) + '&fmt=' + (IS_PHONE ? 'pdf' : 'xlsx') + (extra ? '&' + extra : '');
     close(); window.location.href = url;
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.classList.contains('hide')) close(); });
@@ -86,9 +87,7 @@ document.querySelectorAll('table[data-phone-cards]').forEach(t => {
 
 // Device-aware wording: say "phone" only when the page is actually opened on a phone/tablet (laptops see neutral text).
 (() => {
-  const isPhone = (navigator.userAgentData && navigator.userAgentData.mobile) ||
-                  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-  if (isPhone) document.querySelectorAll('[data-phone-text]').forEach(el => { el.textContent = el.dataset.phoneText; });
+  if (IS_PHONE) document.querySelectorAll('[data-phone-text]').forEach(el => { el.textContent = el.dataset.phoneText; });
 })();
 
 // phone: no sideways scrolling. Wide tables (5+ columns) become cards; narrow ones are squeezed to fit (style.css uses these classes on phones only).
@@ -115,4 +114,17 @@ document.addEventListener('click', e => {
   const q = (k, v) => k + '=' + encodeURIComponent(v);
   if (b.dataset.mail === 'gmail') window.open('https://mail.google.com/mail/?view=cm&fs=1&' + [q('to', b.dataset.to), q('su', subject), q('body', body)].join('&'), '_blank', 'noopener');
   else location.href = 'mailto:' + encodeURIComponent(b.dataset.to) + '?' + [q('subject', subject), q('body', body)].join('&');
+});
+
+// "Save a copy first": the file button picks PDF on a phone / Excel on a laptop; the delete / promote button stays off until it was pressed.
+document.querySelectorAll('[data-fmt-btn]').forEach(b => { b.value = IS_PHONE ? 'pdf' : 'xlsx'; });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-save-first]'); if (!b) return;
+  const f = document.querySelector(b.dataset.target); if (!f) return;
+  const h = f.querySelector('[name=saved]'); if (h) h.value = '1';
+  f.querySelectorAll('[data-needs-save]').forEach(x => { x.disabled = false; });
+});
+document.addEventListener('change', e => {
+  if (e.target.closest('[data-reset-save]')) { const f = e.target.form; f.querySelector('[name=saved]').value = '0'; f.querySelectorAll('[data-needs-save]').forEach(x => { x.disabled = true; }); }
+  const a = e.target.closest('[data-check-all-ids]'); if (a) a.closest('form').querySelectorAll('input[name=ids]').forEach(c => { c.checked = a.checked; });
 });
