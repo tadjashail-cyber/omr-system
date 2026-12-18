@@ -1,5 +1,5 @@
 import random, os, io, re, csv, json, secrets, time, hashlib, hmac
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, abort, g, jsonify, Response
 from markupsafe import Markup
@@ -33,7 +33,9 @@ def _secret():
 
 app.secret_key = _secret()
 app.jinja_env.globals['describe_exam'] = lambda e: LAYOUT.describe(e)
-app.config.update(MAX_CONTENT_LENGTH=16 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
+REMEMBER_DAYS = max(1, int(os.environ.get('OMR_REMEMBER_DAYS', '14')))      # "Keep me signed in": asked for email + password again after this many days WITHOUT opening the system
+app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=REMEMBER_DAYS), SESSION_REFRESH_EACH_REQUEST=True,
+                  MAX_CONTENT_LENGTH=16 * 1024 * 1024, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax',
                   SESSION_COOKIE_SECURE=os.environ.get('OMR_HTTPS') == '1', SCAN_FOLDER=os.path.join(BASE, 'uploads', 'scans'))
 os.makedirs(app.config['SCAN_FOLDER'], exist_ok=True)
 init_db()
@@ -257,7 +259,10 @@ def _new_captcha():
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
+    if request.method == 'GET' and (current_user() or current_student()):       # still signed in (Keep me signed in): go straight in
+        return redirect(url_for('dashboard') if current_user() else url_for('my_records'))
     email = request.form.get('identity', '').strip().lower(); captcha = None
+    remember = request.form.get('remember') == 'on'
     if request.method == 'POST' and email:
         pw = request.form.get('password', '')
         staff = db().execute('SELECT * FROM users WHERE lower(email)=?', (email,)).fetchall()
@@ -285,6 +290,7 @@ def login():
                 flash('Your registration is still waiting for approval by a teacher.', 'error')
             elif ok or st:
                 _set_guard(email); session.clear(); session['_csrf'] = secrets.token_hex(16)
+                session.permanent = remember          # ticked = stays signed in for REMEMBER_DAYS of not opening; unticked = signed out when the browser closes
                 if ok:
                     session['user_id'] = ok[0]['id']; return redirect(url_for('dashboard'))
                 session['student_id'] = st['id']; return redirect(url_for('my_records'))
@@ -296,7 +302,7 @@ def login():
                 else:                   # temporary lock only: a stranger who knows the email cannot deactivate the account
                     _set_guard(email, tries, 1, 'locked', time.time() + 900)
                     flash('Too many wrong passwords. Try again after 15 minutes.', 'error')
-    response = app.make_response(render_template('login.html', identity_value=email, captcha=captcha, needs_setup=not _system_admin_exists()))
+    response = app.make_response(render_template('login.html', identity_value=email, captcha=captcha, remember=remember, remember_days=REMEMBER_DAYS, needs_setup=not _system_admin_exists()))
     response.headers['Cache-Control'] = 'no-store'
     return response
 
