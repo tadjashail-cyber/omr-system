@@ -426,3 +426,45 @@ a.stat{text-decoration:none;color:inherit}
 .sem-seg button.on{background:#0b3d91;color:#fff;border-color:#0b3d91}
 @media(max-width:860px){.sem-sel{display:none}.sem-seg{display:inline-flex}.sem-bar{position:sticky;top:0;z-index:5;background:var(--bg,#f4f7fb);padding:6px 0}}
 .assign select{width:100%;margin-top:4px;font-size:12px}
+
+/* --- Keep me signed in + reminder --- */
+.keep-row{margin:2px 0 14px}
+.keep{display:inline-flex;align-items:center;gap:10px;margin:0;cursor:pointer;font-weight:600;user-select:none;-webkit-tap-highlight-color:transparent}
+.keep input{position:absolute;opacity:0;width:1px;height:1px;margin:0;min-height:0;transform:none}
+.keep-box{width:22px;height:22px;flex:0 0 22px;border:2px solid #9fb4d8;border-radius:7px;background:#fff;display:grid;place-items:center;transition:background-color .2s,border-color .2s,box-shadow .25s,transform .2s}
+.keep-box svg{stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .28s ease .05s}
+.keep:hover .keep-box{border-color:var(--blue2)}
+.keep input:focus-visible+.keep-box{box-shadow:0 0 0 4px #1f5fc933}
+.keep input:checked+.keep-box{background:var(--blue);border-color:var(--blue);transform:scale(1.06)}
+.keep input:checked+.keep-box svg{stroke-dashoffset:0}
+.keep-hint{display:block;margin:7px 0 0 32px;color:var(--muted);font-size:12.5px;line-height:1.45;font-weight:400;min-height:18px}
+.keep-hint.swap{animation:lg-drop .35s ease both}
+.keep-hint b{color:var(--blue)}
+.caps-warn{display:block;margin:-6px 0 10px;color:var(--warn);font-weight:600;font-size:12.5px;animation:lg-drop .25s ease both}
+.caps-warn[hidden]{display:none}
+
+/* --- Laptop / desktop-only sign-in animation (phones keep the falling dots) --- */
+@keyframes lg-burst{0%{transform:none;opacity:1}18%{transform:translateY(4px) scale(.9)}100%{transform:translate(var(--x2),var(--y2)) rotate(var(--r)) scale(1.6);opacity:0}}
+@keyframes lg-wave{0%,100%{transform:none}35%{transform:translateY(-9px) scale(1.5)}}
+@keyframes lg-sweep{from{transform:translateX(-105%)}to{transform:translateX(105%)}}
+@keyframes lg-lock-in{0%{transform:translateY(-50%) scale(0) rotate(-30deg)}60%{transform:translateY(-50%) scale(1.25) rotate(8deg)}100%{transform:translateY(-50%) scale(1) rotate(0)}}
+@keyframes lg-lock-shake{0%,100%{transform:translateY(-50%) rotate(0)}20%{transform:translateY(-50%) rotate(-14deg)}40%{transform:translateY(-50%) rotate(12deg)}60%{transform:translateY(-50%) rotate(-8deg)}80%{transform:translateY(-50%) rotate(5deg)}}
+@keyframes lg-denied{0%,100%{opacity:0}25%{opacity:.5}}
+@keyframes lg-panel-out{to{opacity:0;transform:translateX(70px)}}
+@keyframes lg-brand-glow{to{filter:brightness(1.3) saturate(1.2)}}
+@keyframes lg-rays-zoom{to{transform:scale(1.7) rotate(8deg);opacity:.9}}
+.pw-sweep{position:absolute;inset:0;border-radius:10px;overflow:hidden;pointer-events:none;z-index:2}
+.pw-sweep::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 0,#14804a00 15%,#14804a55 50%,#14804a00 85%,transparent 100%);animation:lg-sweep .75s cubic-bezier(.3,.6,.3,1) both}
+.pw-lock{position:absolute;right:10px;top:calc(50% + 2.5px);width:30px;height:30px;border-radius:50%;background:var(--bad);display:grid;place-items:center;transform:translateY(-50%) scale(0);animation:lg-lock-in .45s cubic-bezier(.2,1.4,.4,1) .1s forwards,lg-lock-shake .6s ease .55s 2;z-index:4}
+.pw-dots.bad.burst span{animation:lg-jitter .14s ease-in-out calc(var(--i)*15ms) 2,lg-burst .75s cubic-bezier(.2,.7,.3,1) calc(.3s + var(--i)*28ms) forwards}
+.pw-dots.ok.wave span{animation:lg-wave .6s ease-in-out calc(var(--i)*45ms) 2}
+.login-brand::after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(circle at 50% 100%,#e5301f88,transparent 70%);opacity:0;pointer-events:none}
+body.lg-desk .login.denied .login-brand::after{animation:lg-denied .9s ease both}
+body.lg-desk .login-form.shake{animation:none}
+body.lg-desk .pw.shake{animation:lg-shake .55s cubic-bezier(.36,.07,.19,.97) both}
+body.lg-desk .login-form .pw.is-bad button[data-pw],body.lg-desk .login-form .pw.is-ok button[data-pw]{visibility:hidden}
+body.lg-desk.lg-leave .login{animation:none}
+body.lg-desk.lg-leave .login-panel{animation:lg-panel-out .5s cubic-bezier(.4,0,.6,1) forwards}
+body.lg-desk.lg-leave .login-brand{animation:lg-brand-glow .5s ease forwards}
+body.lg-desk.lg-leave .login-brand .rays{animation:lg-rays-zoom .55s cubic-bezier(.4,0,.6,1) forwards}
+@media(prefers-reduced-motion:reduce){.keep-box,.keep-box svg{transition:none}.pw-sweep::before,.pw-lock{animation-duration:.01ms!important}}
