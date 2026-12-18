@@ -749,7 +749,7 @@ def visible_students(u, active=None):
     rows = conn.execute(f'SELECT * FROM students WHERE course_id {_in(ids)} ORDER BY full_name', ids).fetchall()
     rows = [s for s in rows if can_see_student(conn, u, s)]
     if active:   # teacher: apply the selected year level / class set
-        rows = [s for s in rows if assignment_allows(active, s['course_id'], s['year_level'], None, s['class_set'])]
+        rows = [s for s in rows if in_active_class(conn, s, active)]      # regular members + irregular students added to this subject
     return rows
 
 
@@ -1005,7 +1005,10 @@ def students():
         if args.get('set') in SETS: rows = [s for s in rows if s['class_set'] == args['set']]
         if args.get('placed') == 'no': rows = [s for s in rows if is_unplaced(s)]
     cn = {c['id']: c['name'] for c in conn.execute('SELECT * FROM courses')}
-    return render_template('students.html', rows=rows, cn=cn, args=args, pending=pending_students(u), unplaced=unplaced_students(u) if u['role'] == 'teacher' else [])
+    extras = {}
+    for x in conn.execute('SELECT * FROM student_extra_subjects ORDER BY year_level, subject').fetchall(): extras.setdefault(x['student_id'], []).append(x)
+    return render_template('students.html', rows=rows, cn=cn, args=args, pending=pending_students(u), unplaced=unplaced_students(u) if u['role'] == 'teacher' else [],
+                           extras=extras, subj_map=subjects_map(conn))
 
 
 def _student_or_404(sid):
@@ -1047,6 +1050,35 @@ def edit_student(sid):
         conn.commit(); flash('Student record updated.', 'success')
     except ValueError as e: flash(str(e), 'error')
     except IntegrityError: flash('Duplicate Student ID or email.', 'error')
+    return redirect(request.referrer or url_for('students'))
+
+
+@app.route('/students/<int:sid>/extra-subject', methods=['POST'])
+@roles('admin', 'system_admin', 'teacher')
+def add_extra_subject(sid):
+    """Irregular student: add a subject from ANOTHER year level / set, or mark a home-class subject as not taken."""
+    conn = db(); s = _student_or_404(sid); f = request.form
+    try:
+        sub = conn.execute('SELECT * FROM subjects WHERE id=? AND course_id=?', (f.get('subject_id', type=int), s['course_id'])).fetchone()
+        if not sub: raise ValueError('Choose a subject.')
+        mode = 'skip' if f.get('mode') == 'skip' else 'add'
+        if mode == 'skip': year, cset = s['year_level'], s['class_set']
+        else:
+            year = f.get('year_level', ''); cset = f.get('class_set', '')
+            if year not in YEARS or cset not in SETS: raise ValueError('Choose the year level and class set of that subject.')
+            if (year, cset) == (s['year_level'], s['class_set']): raise ValueError('That is already the student\'s own class. Use it only for a subject of another year level / class set.')
+        conn.execute('INSERT OR IGNORE INTO student_extra_subjects(student_id,course_id,year_level,class_set,subject_code,subject,mode,created_at) VALUES(?,?,?,?,?,?,?,?)',
+                     (sid, s['course_id'], year, cset, sub['code'], sub['name'], mode, datetime.now().isoformat())); conn.commit()
+        flash(f"{s['full_name']} {'will also appear in' if mode == 'add' else 'is no longer listed in'} {sub['code']} \u00b7 {sub['name']} ({year} \u00b7 {cset}).", 'success')
+    except ValueError as e: flash(str(e), 'error')
+    return redirect(request.referrer or url_for('students'))
+
+
+@app.route('/students/<int:sid>/extra-subject/<int:xid>/remove', methods=['POST'])
+@roles('admin', 'system_admin', 'teacher')
+def remove_extra_subject(sid, xid):
+    conn = db(); _student_or_404(sid)
+    conn.execute('DELETE FROM student_extra_subjects WHERE id=? AND student_id=?', (xid, sid)); conn.commit(); flash('Removed.', 'success')
     return redirect(request.referrer or url_for('students'))
 
 

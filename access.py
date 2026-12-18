@@ -37,6 +37,44 @@ def teacher_allows(conn, u, course_id, year, subject, class_set):
     return any(assignment_allows(a, course_id, year, subject, class_set) for a in teacher_assignments(conn, u))
 
 
+def extra_rows(conn, student_id):
+    """Irregular-student exceptions of one student (see table student_extra_subjects)."""
+    return conn.execute('SELECT * FROM student_extra_subjects WHERE student_id=?', (student_id,)).fetchall()
+
+
+def _sub_match(r, subject, code):
+    if code and (r['subject_code'] or ''): return (r['subject_code'] or '').strip().upper() == code.strip().upper()
+    if subject: return (r['subject'] or '').strip().lower() == subject.strip().lower()
+    return False
+
+
+def enrolled_in(conn, s, course_id, year, cset, subject=None, code=None):
+    """True if student s takes THIS subject of THIS year level / class set.
+    Home class  -> yes, unless the student was marked 'skip' for that subject.
+    Other class -> only if the student was added ('add') to that subject (irregular student)."""
+    if s['course_id'] != course_id: return False
+    rows = extra_rows(conn, s['id'])
+    home = (not year or s['year_level'] == year) and (not cset or cset == 'ALL' or s['class_set'] == cset)
+    if home:
+        return not any(r['mode'] == 'skip' and r['year_level'] == s['year_level'] and r['class_set'] == s['class_set'] and _sub_match(r, subject, code) for r in rows)
+    return any(r['mode'] == 'add' and (not year or r['year_level'] == year) and (not cset or cset == 'ALL' or r['class_set'] == cset) and _sub_match(r, subject, code) for r in rows)
+
+
+def in_active_class(conn, s, a):
+    """Teacher's selected class (assignment a): regular members (minus 'skip' for that subject) + irregular students added to it."""
+    subj = (a['subject'] or '').strip(); subj = None if subj in ('', '*', 'ALL') else subj
+    rows = extra_rows(conn, s['id'])
+    if assignment_allows(a, s['course_id'], s['year_level'], None, s['class_set']):
+        return not (subj and any(r['mode'] == 'skip' and r['year_level'] == s['year_level'] and r['class_set'] == s['class_set'] and _sub_match(r, subj, None) for r in rows))
+    return any(r['mode'] == 'add' and assignment_allows(a, s['course_id'], r['year_level'], r['subject'], r['class_set']) for r in rows)
+
+
+def extra_students(conn, course_id, year, cset):
+    """Students of OTHER classes who were added to a subject of this year level / class set."""
+    return conn.execute("SELECT DISTINCT s.* FROM students s JOIN student_extra_subjects x ON x.student_id=s.id WHERE x.course_id=? AND x.year_level=? AND x.class_set=? AND x.mode='add' AND COALESCE(s.reg_status,'approved')<>'pending'",
+                        (course_id, year, cset)).fetchall()
+
+
 def is_sys(u):
     return bool(u) and u['role'] == 'system_admin'
 
@@ -78,10 +116,13 @@ def can_see_student(conn, u, s):
     A student who is still waiting for approval is NOT part of any class list yet (see can_review_student)."""
     if is_pending(s): return False
     if is_sys(u): return True
-    if u['role'] == 'admin': return admin_allows(conn, u, s['course_id'], s['year_level'], s['class_set'])
+    extras = [x for x in extra_rows(conn, s['id']) if x['mode'] == 'add']
+    if u['role'] == 'admin':
+        return admin_allows(conn, u, s['course_id'], s['year_level'], s['class_set']) or any(admin_allows(conn, u, s['course_id'], x['year_level'], x['class_set']) for x in extras)
     asg = teacher_assignments(conn, u)
     if is_unplaced(s): return any(a['course_id'] == s['course_id'] for a in asg)
-    return any(assignment_allows(a, s['course_id'], s['year_level'], None, s['class_set']) for a in asg)
+    return (any(assignment_allows(a, s['course_id'], s['year_level'], None, s['class_set']) for a in asg)
+            or any(assignment_allows(a, s['course_id'], x['year_level'], x['subject'], x['class_set']) for a in asg for x in extras))
 
 
 def can_see_exam(conn, u, e):

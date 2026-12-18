@@ -33,7 +33,7 @@ DEFAULT_COURSE = 'General / Default Course'
 # Tables whose primary key is a serial column called "id" (INSERT ... RETURNING id fills cursor.lastrowid).
 _ID_TABLES = {'courses', 'users', 'students', 'exams', 'answer_keys', 'results', 'grade_records',
               'admin_scopes', 'teacher_assignments', 'scan_audit', 'subjects', 'teacher_requests',
-              'calc_grades', 'promotion_log'}
+              'calc_grades', 'promotion_log', 'student_extra_subjects'}
 _INSERT_RE = re.compile(r'^\s*INSERT\s+(OR\s+IGNORE\s+)?INTO\s+([A-Za-z_]\w*)', re.I)
 
 
@@ -359,6 +359,20 @@ CREATE TABLE IF NOT EXISTS promotion_log(
     to_set TEXT,
     created_at TEXT);
 
+-- Irregular students: a student keeps ONE record (home year level / class set). This table lists the exceptions:
+--   mode 'add'  = also takes this subject of ANOTHER year level / class set (shows in that subject's list)
+--   mode 'skip' = does NOT take this subject of the home class (no roster, no zero for missed exams)
+CREATE TABLE IF NOT EXISTS student_extra_subjects(
+    id SERIAL PRIMARY KEY,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    course_id INTEGER NOT NULL,
+    year_level TEXT NOT NULL,
+    class_set TEXT NOT NULL,
+    subject_code TEXT,
+    subject TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'add',
+    created_at TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_extra_subj ON student_extra_subjects(student_id, year_level, class_set, upper(subject), mode);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_subjects_course_code ON subjects(course_id, upper(code));
 CREATE UNIQUE INDEX IF NOT EXISTS uq_courses_code ON courses(upper(code)) WHERE code IS NOT NULL AND code<>'';
 -- copy of the student data taken before a year-end delete (see backup_db)

@@ -3,7 +3,7 @@ import os, json, uuid, re
 from datetime import datetime
 import cv2
 from flask import request, jsonify, render_template, send_file, abort, current_app
-from access import assignment_allows, can_see_student
+from access import assignment_allows, can_see_student, enrolled_in
 from omr import layout as L
 from omr.scanner import process_page, compose_id
 from omr import idmatch
@@ -32,8 +32,7 @@ def register(app, D):
         """Exact match only; student must be approved, in the exam's course/year/set and inside this teacher's assignment."""
         u = cu(); s = db().execute('SELECT * FROM students WHERE student_code=?', (code,)).fetchone()
         if not s or s['course_id'] != exam['course_id']: return None
-        if exam['year_level'] and s['year_level'] != exam['year_level']: return None
-        if exam['class_set'] and exam['class_set'] != 'ALL' and s['class_set'] != exam['class_set']: return None
+        if not enrolled_in(db(), s, exam['course_id'], exam['year_level'], exam['class_set'], exam['subject'], exam['subject_code']): return None   # regular member OR irregular student added to this subject
         return s if can_see_student(db(), u, s) else None
 
     def key_of(eid): return [r['correct_answer'] for r in db().execute('SELECT correct_answer FROM answer_keys WHERE exam_id=? ORDER BY item_no', (eid,))]
@@ -57,8 +56,7 @@ def register(app, D):
         """(code, name) of every student this teacher may scan for this exam (same rules as find_student)."""
         u = cu(); out = []
         for s in db().execute('SELECT * FROM students WHERE course_id=?', (exam['course_id'],)):
-            if exam['year_level'] and s['year_level'] != exam['year_level']: continue
-            if exam['class_set'] and exam['class_set'] != 'ALL' and s['class_set'] != exam['class_set']: continue
+            if not enrolled_in(db(), s, exam['course_id'], exam['year_level'], exam['class_set'], exam['subject'], exam['subject_code']): continue
             if s['student_code'] and can_see_student(db(), u, s): out.append((s['student_code'], s['full_name']))
         return out
 
@@ -249,7 +247,7 @@ def register(app, D):
         vals = (g_['score'], g_['total'], gr, rem, now)
         if rec: conn.execute("UPDATE grade_records SET earned=?,total=?,computed_grade=?,remarks=?,updated_at=?,status='draft',published_at=NULL,result_id=? WHERE id=?", vals + (rid, rec['id']))
         else: conn.execute('INSERT INTO grade_records(student_id,teacher_id,course_id,year_level,class_set,subject,subject_code,activity_name,activity_type,record_date,earned,total,computed_grade,remarks,status,exam_id,result_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                               (s['id'], cu()['id'], e['course_id'], s['year_level'], s['class_set'], e['subject'], e['subject_code'], e['subject'], e['exam_type'] or 'Quiz', (e['exam_date'] or now[:10]), g_['score'], g_['total'], gr, rem, 'draft', e['id'], rid, now, now))
+                               (s['id'], cu()['id'], e['course_id'], e['year_level'] or s['year_level'], e['class_set'] if e['class_set'] not in (None, '', 'ALL') else s['class_set'], e['subject'], e['subject_code'], e['subject'], e['exam_type'] or 'Quiz', (e['exam_date'] or now[:10]), g_['score'], g_['total'], gr, rem, 'draft', e['id'], rid, now, now))
         conn.execute("UPDATE scan_drafts SET status='saved',updated_at=? WHERE token=?", (now, token))
         audit(token, e['id'], 'replaced' if old else 'saved', f'student={s["student_code"]} score={g_["score"]}/{g_["total"]} id_corrected={d["id_corrected"]}'); conn.commit()
         return jsonify(ok=True, score=g_['score'], total=g_['total'], percentage=g_['percentage'], student=s['full_name'])

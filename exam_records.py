@@ -2,6 +2,7 @@
 Category overall % = total correct / total items of that category (never an average of percentages)."""
 import json
 from datetime import date, datetime
+from access import enrolled_in, extra_students
 
 CATS = ('Quiz', 'Unit Test', 'Mock Exam', 'Exam')
 
@@ -33,6 +34,7 @@ def sync_missed(conn, course_id, year, cset, subject_code=None, subject=None):
     q = 'SELECT * FROM exams WHERE course_id=? AND year_level=? AND class_set=?'; a = [course_id, year, cset]
     exams = conn.execute(q, a).fetchall()
     studs = conn.execute("SELECT * FROM students WHERE course_id=? AND year_level=? AND class_set=? AND COALESCE(reg_status,'approved')<>'pending'", (course_id, year, cset)).fetchall()
+    studs = list(studs) + [x for x in extra_students(conn, course_id, year, cset) if x['id'] not in {s['id'] for s in studs}]   # irregular students added to this class
     cur_sy = conn.execute("SELECT value FROM settings WHERE key='school_year'").fetchone()
     for e in exams:
         if cur_sy and e['school_year'] != cur_sy['value']: continue   # never add zeros for an older school year
@@ -42,6 +44,7 @@ def sync_missed(conn, course_id, year, cset, subject_code=None, subject=None):
         if not (has_res or (d and d < today)): continue          # not conducted yet
         now = datetime.now().isoformat()
         for s in studs:
+            if not enrolled_in(conn, s, course_id, year, cset, e['subject'], e['subject_code']): continue   # irregular: not taking this subject
             if conn.execute('SELECT 1 FROM grade_records WHERE exam_id=? AND student_id=?', (e['id'], s['id'])).fetchone(): continue
             if d and (s['created_at'] or '')[:10] > d: continue      # joined after the exam: not required
             kind = e['exam_type'] if e['exam_type'] in CATS else 'Quiz'
