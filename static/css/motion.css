@@ -1,0 +1,85 @@
+/* HFCFI motion layer: animation + polish only. Colours, layout and backend are untouched. */
+.hf-bar{position:fixed;top:0;left:0;height:3px;width:0;z-index:9999;pointer-events:none;background:linear-gradient(90deg,#f2b705,#1f5fc9);box-shadow:0 0 10px #f2b70588;transition:width 8s cubic-bezier(.05,.7,.1,1)}
+.hf-bar.go{width:88%}
+html{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+::selection{background:#1f5fc933}
+.xmodal,body>div[role=dialog][aria-modal]{-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+
+@media (prefers-reduced-motion:no-preference){
+@keyframes hf-up{from{opacity:0;transform:translateY(14px)}}
+@keyframes hf-fade{from{opacity:0}}
+@keyframes hf-out{to{opacity:0}}
+@keyframes hf-in{from{opacity:0;transform:translateY(10px)}}
+@keyframes hf-drop{from{opacity:0;transform:translateY(-8px)}}
+@keyframes hf-pop{from{opacity:0;transform:scale(.6) rotate(-8deg)}}
+@keyframes hf-modal{from{opacity:0;transform:translateY(16px) scale(.96)}}
+@keyframes hf-slidein{from{opacity:0;transform:translateX(-22px)}}
+@keyframes hf-rays-in{from{opacity:0;transform:scale(.7) rotate(-6deg)}}
+@keyframes hf-sway{from{transform:rotate(-2.5deg) scale(1)}to{transform:rotate(2.5deg) scale(1.05)}}
+@keyframes hf-float{from{transform:translateY(0)}to{transform:translateY(-8px)}}
+@keyframes hf-sheen{0%,55%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+@keyframes hf-leave{to{opacity:0;transform:scale(1.03)}}
+
+/* ---- smooth page-to-page transition (Chrome/Edge/Safari); the JS fades for other browsers ---- */
+@view-transition{navigation:auto}
+.sidebar{view-transition-name:hf-sidebar}.topbar{view-transition-name:hf-topbar}.tabbar{view-transition-name:hf-tabbar}.stu-bar{view-transition-name:hf-stubar}
+::view-transition-old(root){animation:hf-out .18s ease both}
+::view-transition-new(root){animation:hf-in .34s cubic-bezier(.2,.7,.2,1) both}
+html.hf-leaving body{opacity:0;transition:opacity .16s ease}
+html{scroll-behavior:smooth}
+
+/* ---- every page: content glides in, section by section ---- */
+.main>div>*:not(.login){animation:hf-up .55s cubic-bezier(.2,.7,.2,1) backwards}
+.main>div>*:nth-child(2){animation-delay:.05s}.main>div>*:nth-child(3){animation-delay:.1s}.main>div>*:nth-child(4){animation-delay:.15s}
+.main>div>*:nth-child(5){animation-delay:.2s}.main>div>*:nth-child(6){animation-delay:.25s}.main>div>*:nth-child(n+7){animation-delay:.3s}
+.stats>:nth-child(2),.quick-grid>:nth-child(2),tbody>tr:nth-child(2){--i:1}.stats>:nth-child(3),.quick-grid>:nth-child(3),tbody>tr:nth-child(3){--i:2}
+.stats>:nth-child(4),.quick-grid>:nth-child(4),tbody>tr:nth-child(4){--i:3}.stats>:nth-child(5),.quick-grid>:nth-child(5),tbody>tr:nth-child(5){--i:4}
+.stats>:nth-child(6),.quick-grid>:nth-child(6),tbody>tr:nth-child(6){--i:5}.stats>:nth-child(7),.quick-grid>:nth-child(7),tbody>tr:nth-child(7){--i:6}
+.stats>:nth-child(8),.quick-grid>:nth-child(8),tbody>tr:nth-child(8){--i:7}
+.stats>.stat,.quick-grid>.quick{animation:hf-up .55s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(.15s + var(--i,0)*70ms)}
+tbody>tr{animation:hf-fade .45s ease backwards;animation-delay:calc(.15s + var(--i,9)*35ms)}
+.alert{animation:hf-drop .4s ease backwards}
+.hero-seal{animation:hf-pop .8s cubic-bezier(.2,1.4,.4,1) .2s backwards}
+.hero{position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,#ffffff1c 50%,transparent 65%);transform:translateX(-100%);animation:hf-sheen 6s ease-in-out 1.2s infinite}
+
+/* ---- premium feel: soft depth, lift on hover, press feedback ---- */
+.panel,.notice,.stat{transition:box-shadow .3s ease,border-color .25s ease,transform .25s cubic-bezier(.2,.7,.2,1)}
+.panel,.stat{box-shadow:0 1px 2px #0b3d910d,0 8px 24px #0b3d9112}
+.stat:hover{transform:translateY(-2px);box-shadow:0 12px 28px #0b3d9122}
+.quick,.course-card,.role-card{transition:transform .28s cubic-bezier(.2,.7,.2,1),box-shadow .28s ease,border-color .2s,background-color .2s}
+.quick:hover,.course-card:hover{transform:translateY(-3px);box-shadow:0 14px 30px #0b3d9120}
+.btn{transition:background-color .2s,border-color .2s,color .2s,box-shadow .25s ease,transform .15s ease}
+.btn:hover{transform:translateY(-1px);box-shadow:0 6px 16px #0b3d9124}
+.btn.primary:hover{box-shadow:0 10px 22px #0b3d9140}
+.btn:active{transform:translateY(0) scale(.97);box-shadow:none}
+input,select,textarea{transition:border-color .2s,box-shadow .25s,background-color .2s}
+input:focus,select:focus,textarea:focus{box-shadow:0 0 0 4px #1f5fc91a}
+tbody tr td{transition:background-color .2s}
+.pill,.chip{transition:background-color .2s,color .2s}
+.sidebar nav a{transition:background-color .2s,color .2s,transform .22s cubic-bezier(.2,.7,.2,1),box-shadow .25s}
+.sidebar nav a:hover{transform:translateX(3px)}.sidebar nav a svg.i{transition:transform .25s cubic-bezier(.2,1.4,.4,1)}.sidebar nav a:hover svg.i{transform:scale(1.18)}
+.tabbar a{transition:color .2s,transform .15s}.tabbar a:active{transform:scale(.93)}
+.xmodal:not(.hide){animation:hf-fade .25s ease}.xmodal:not(.hide) .xbox{animation:hf-modal .38s cubic-bezier(.2,.9,.3,1.15)}
+body>div[role=dialog][aria-modal]{animation:hf-fade .2s ease}body>div[role=dialog][aria-modal]>div{animation:hf-modal .35s cubic-bezier(.2,.9,.3,1.15)}
+
+/* ---- coming from sign-in: the menu slides in (desktop) ---- */
+@media(min-width:861px){html.just-in .sidebar{animation:hf-slidein .65s cubic-bezier(.2,.7,.2,1) backwards}}
+
+/* ---- login: banner + form entrance, and the exit after "Signed in" ---- */
+.login-brand{animation:hf-fade .6s ease backwards}
+.login-brand .rays{transform-origin:50% 112%;animation:hf-rays-in 1.3s cubic-bezier(.2,.7,.2,1) backwards,hf-sway 18s ease-in-out 1.3s infinite alternate}
+.seal{animation:hf-pop .9s cubic-bezier(.2,1.4,.4,1) .15s backwards,hf-float 6s ease-in-out 1.1s infinite alternate}
+.product{animation:hf-up .7s cubic-bezier(.2,.7,.2,1) .35s backwards}
+.brand-copy p{animation:hf-up .7s cubic-bezier(.2,.7,.2,1) .5s backwards}
+.org{animation:hf-up .7s cubic-bezier(.2,.7,.2,1) .65s backwards}
+.login-box h1{animation:hf-up .6s cubic-bezier(.2,.7,.2,1) .15s backwards}
+.login-box .lead{animation:hf-up .6s cubic-bezier(.2,.7,.2,1) .22s backwards}
+.login-form>label,.setup-banner{animation:hf-up .6s cubic-bezier(.2,.7,.2,1) .3s backwards}
+.login-form>label~label{animation-delay:.38s}
+.login-form>.btn{animation:hf-up .6s cubic-bezier(.2,.7,.2,1) .46s backwards}
+.apply{animation:hf-up .6s cubic-bezier(.2,.7,.2,1) .56s backwards}
+.login-foot{animation:hf-fade .8s ease .7s backwards}
+body.lg-leave .login{animation:hf-leave .42s cubic-bezier(.4,0,.6,1) forwards}
+@media(max-width:860px){.login-brand .rays{transform-origin:50% 150%}}
+}
