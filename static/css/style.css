@@ -85,6 +85,8 @@ html.xlock{overflow:hidden}
 /* --- login page --- */
 .login-body{background:#fff}
 .login-body .main{margin:0;padding:0;max-width:none;display:block;min-height:0}
+/* login has no sidebar: ignore the saved "minimized menu" offset (html.sb-min .main) so the banner stays full-width on laptop */
+html body.login-body .main,html.sb-min body.login-body .main{margin:0!important;transition:none}
 .login{display:grid;grid-template-columns:minmax(360px,5fr) 6fr;min-height:100vh;min-height:100dvh}
 .login-brand{position:relative;isolation:isolate;overflow:hidden;background:var(--navy);color:#fff;display:flex;flex-direction:column;justify-content:space-between;gap:32px;padding:clamp(28px,5vw,56px)}
 .login-brand .rays{position:absolute;inset:0;z-index:-1;background:repeating-conic-gradient(from -90deg at 50% 112%,#f2b705cc 0 11.25deg,#1f5fc9aa 11.25deg 22.5deg);-webkit-mask-image:radial-gradient(circle at 50% 112%,#000 0,#000 22%,transparent 62%);mask-image:radial-gradient(circle at 50% 112%,#000 0,#000 22%,transparent 62%)}
