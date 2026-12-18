@@ -597,7 +597,7 @@ def subjects_map(conn, cids=None):
     """{course_id: [{id, name, code}]} for the assignment picker."""
     out = {}
     q = 'SELECT * FROM subjects ' + ('WHERE course_id %s ' % _in(cids) if cids is not None else '') + 'ORDER BY code'
-    for r in conn.execute(q, cids or []): out.setdefault(r['course_id'], []).append({'id': r['id'], 'name': r['name'], 'code': r['code'], 'year': r['year_level'] or ''})
+    for r in conn.execute(q, cids or []): out.setdefault(r['course_id'], []).append({'id': r['id'], 'name': r['name'], 'code': r['code'], 'year': r['year_level'] or '', 'sem': r['semester'] or ''})
     return out
 
 
