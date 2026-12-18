@@ -181,6 +181,25 @@ def id_review_image(g, rows):
     return img[y0:y1, x0:x1]
 
 
+def marked_image(g, labels, page, answers, key):
+    """The cleaned sheet with the student's chosen bubble of every item circled: green = correct, red = wrong.
+    answers / key: lists indexed by item number - 1. Blank items get no circle."""
+    img = cv2.cvtColor(g, cv2.COLOR_GRAY2BGR) if g.ndim == 2 else g.copy()
+    shade = img.copy(); rings = []
+    lay = L.page_layout(labels, page); r = lay['r']
+    for it in lay['items']:
+        i = it['n'] - 1
+        a = answers[i] if i < len(answers) else ''
+        if not a or a not in it['labels']: continue
+        k = key[i] if i < len(key) else ''
+        col = (60, 170, 20) if (k and a == k) else (30, 30, 220)          # BGR: green / red
+        x, y = _px(*it['bubbles'][it['labels'].index(a)]); rr = int((r + 1.6) * S)
+        cv2.circle(shade, (x, y), rr, col, -1); rings.append((x, y, rr, col))
+    img = cv2.addWeighted(shade, 0.38, img, 0.62, 0)                       # soft fill so the pencil mark stays visible
+    for x, y, rr, col in rings: cv2.circle(img, (x, y), rr, col, 3, cv2.LINE_AA)
+    return img
+
+
 def read_answers(g, labels, page):
     """labels: valid letters of every item of the exam (omr.layout.item_labels)."""
     lay = L.page_layout(labels, page); r = lay['r']
