@@ -66,7 +66,7 @@ def close_db(error=None):
 def current_user():
     if 'user_id' not in session: return None
     if not hasattr(g, '_user'):
-        g._user = db().execute('SELECT users.*, courses.name AS course_name FROM users LEFT JOIN courses ON courses.id=users.course_id WHERE users.id=? AND users.status=\'approved\'', (session['user_id'],)).fetchone()
+        g._user = db().execute('SELECT users.*, courses.name AS course_name, courses.code AS course_code FROM users LEFT JOIN courses ON courses.id=users.course_id WHERE users.id=? AND users.status=\'approved\'', (session['user_id'],)).fetchone()
     return g._user
 
 
@@ -74,7 +74,7 @@ def current_student():
     """The signed-in student (students have no password; they sign in with Email + Student ID)."""
     if 'student_id' not in session: return None
     if not hasattr(g, '_student'):
-        g._student = db().execute('SELECT students.*, courses.name AS course_name FROM students JOIN courses ON courses.id=students.course_id WHERE students.id=?', (session['student_id'],)).fetchone()
+        g._student = db().execute('SELECT students.*, courses.name AS course_name, courses.code AS course_code FROM students JOIN courses ON courses.id=students.course_id WHERE students.id=?', (session['student_id'],)).fetchone()
     return g._student
 
 
@@ -1676,8 +1676,9 @@ def delete_exam(eid):
 
 
 def _sheet_info(e):
-    course = db().execute('SELECT name FROM courses WHERE id=?', (e['course_id'],)).fetchone()['name']
-    return {'course': course, 'year_set': f"{e['year_level'] or '-'} / {e['class_set'] or '-'}", 'subject': subj_label(e), 'date': e['exam_date'] or (e['created_at'] or '')[:10]}
+    c = db().execute('SELECT name, code FROM courses WHERE id=?', (e['course_id'],)).fetchone()
+    course = c['name']
+    return {'course': course, 'course_code': c['code'] or '', 'year_set': f"{e['year_level'] or '-'} / {e['class_set'] or '-'}", 'subject': subj_label(e), 'date': e['exam_date'] or (e['created_at'] or '')[:10]}
 
 
 @app.route('/exams/<int:eid>/sheet')
