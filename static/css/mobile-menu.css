@@ -54,6 +54,22 @@
   html .sidebar.wide nav a:active::after{transform:translateX(4px) rotate(45deg);opacity:1}
   html .sidebar.wide nav a[data-export]::after{display:none}
 
+
+  /* ---- full menu, System Admin & Course Admin: fewer items than a teacher, so use the free room (bigger rows, text and header) ---- */
+  html .sidebar.wide.role-admin nav a,html .sidebar.wide.role-system_admin nav a{font-size:16px;gap:13px}
+  html .sidebar.wide.role-admin nav a svg.i,html .sidebar.wide.role-system_admin nav a svg.i{font-size:23px}
+  html .sidebar.wide.role-admin nav a{min-height:52px}
+  html .sidebar.wide.role-system_admin nav a{min-height:48px}
+  html .sidebar.wide.role-admin nav,html .sidebar.wide.role-system_admin nav{gap:3px}
+  html .sidebar.wide.role-admin nav .nav-label,html .sidebar.wide.role-system_admin nav .nav-label{font-size:11px;padding-top:16px}
+  html .sidebar.wide.role-admin>.brand,html .sidebar.wide.role-system_admin>.brand{font-size:22px;padding-bottom:10px}
+  html .sidebar.wide.role-admin>.who,html .sidebar.wide.role-system_admin>.who{font-size:16px;padding:10px 6px;margin-bottom:10px}
+  /* short phones: step back so the list still fits without scrolling */
+  @media(max-height:760px){
+    html .sidebar.wide.role-admin nav a{min-height:44px}
+    html .sidebar.wide.role-system_admin nav a{min-height:40px;font-size:15px}
+  }
+
   /* separators: ':' after the role, bullet between year and set */
   .dl{display:none}
   .dp{display:inline}
