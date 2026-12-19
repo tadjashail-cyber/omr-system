@@ -28,7 +28,7 @@ X("INSERT INTO courses(name,code) VALUES('BSCS','BSCS')"); cid=Q('select id from
 X("INSERT INTO users(full_name,email,password_hash,role,status,course_id,created_at) VALUES('Ad','ad@x.com',?,'admin','approved',?,'2026-01-01')",PW,cid)
 X("INSERT OR IGNORE INTO admin_scopes(user_id,year_level,class_set) VALUES((SELECT id FROM users WHERE email='ad@x.com'),'ALL','ALL')")
 ad,_=login('ad@x.com')
-post(ad,'/subjects/new',{'subject_name':'Math','subject_code':'MATH1'},'/subjects')
+post(ad,'/subjects/new',{'subject_name':'Math','subject_code':'MATH1','year_level':'1st Year','semester':'1st Semester'},'/subjects')
 sid=Q('select id from subjects')[0]['id']
 r=post(ad,'/accounts/new/teacher',{'full_name':'Tea Cher','email':'tc@x.com','years':['1st Year'],'subj_0':[sid],'sets_0':['Set A']},'/teachers')
 check('admin creates teacher',Q("select count(*) n from users where email='tc@x.com'")[0]['n']==1,H(r)[:200])
