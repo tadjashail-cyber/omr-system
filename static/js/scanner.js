@@ -57,7 +57,7 @@ async function openCameraDesktop() {
     if (my !== openSeq) return;
     $('shot').classList.add('hide'); v.classList.remove('hide'); $('guide').classList.remove('hide'); $('camTip').classList.remove('hide');
     ['btnOpen', 'btnRetakeShot', 'btnContinue'].forEach(i => $(i).classList.add('hide')); $('btnShot').classList.remove('hide');
-    setLive(true); tuneCamera();
+    setLive(true); tuneCamera(); startDetect();
     checkBlack(v, my);
   } catch (e) {
     if (my !== openSeq) { st?.getTracks().forEach(t => t.stop()); return; }
@@ -69,26 +69,33 @@ async function openCameraDesktop() {
   }
 }
 // phones: the original, unchanged way of opening the camera
+let mOpening = false;
 async function openCameraMobile() {
-  note(''); $('camMsg').innerHTML = ''; stopCamera();
-  if (!navigator.mediaDevices?.getUserMedia) { $('camMsg').innerHTML = '<div class="alert error">Camera access is blocked because this page is not using a secure HTTPS address. Do not change Chrome Flags. Ask the system administrator to finish the one-time HTTPS certificate setup, then reopen the secure school link. You may use the gallery backup below for now.</div>'; return; }
+  if (mOpening) return;   // ignore double taps: two calls at once stop each other's stream and play() gets interrupted
+  mOpening = true;
   try {
+    note(''); $('camMsg').innerHTML = ''; stopCamera();
+    if (!navigator.mediaDevices?.getUserMedia) { $('camMsg').innerHTML = '<div class="alert error">Camera access is blocked because this page is not using a secure HTTPS address. Do not change Chrome Flags. Ask the system administrator to finish the one-time HTTPS certificate setup, then reopen the secure school link. You may use the gallery backup below for now.</div>'; return; }
+    const v = $('video'); v.srcObject = null;   // drop the old, stopped stream before loading a new one
     const hi = {facingMode: {ideal: 'environment'}, width: {ideal: 3264}, height: {ideal: 2448}};
     const pref = ($('camSel') && $('camSel').value) || savedCam();
     if (pref) { try { stream = await navigator.mediaDevices.getUserMedia({video: {deviceId: {exact: pref}, width: {ideal: 3264}, height: {ideal: 2448}}, audio: false}); } catch (e) { stream = null; } }
     if (!stream) try { stream = await navigator.mediaDevices.getUserMedia({video: hi, audio: false}); }
     catch (e) { if (e.name === 'OverconstrainedError') stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}, audio: false}); else throw e; }
     track = stream.getVideoTracks()[0];
-    const v = $('video'); v.srcObject = stream; await v.play();
+    v.srcObject = stream;
+    // "play() was interrupted by a new load request" (AbortError) is harmless: wait a moment and play again
+    try { await v.play(); }
+    catch (e) { if (e.name !== 'AbortError') throw e; await wait(300); await v.play().catch(() => {}); }
     $('shot').classList.add('hide'); v.classList.remove('hide'); $('guide').classList.remove('hide'); $('camTip').classList.remove('hide');
     ['btnOpen', 'btnRetakeShot', 'btnContinue'].forEach(i => $(i).classList.add('hide')); $('btnShot').classList.remove('hide');
-    setLive(true); tuneCamera();
+    setLive(true); tuneCamera(); startDetect();
   } catch (e) {
     stopCamera(); setLive(false);
     const m = {NotAllowedError: 'Camera permission was not allowed. Allow Camera once for this secure school website, then tap Start Scan again.', NotFoundError: 'No camera was found on this device.', NotReadableError: 'The camera is busy in another app. Close it and try again.', OverconstrainedError: 'The requested camera mode is not supported.'}[e.name] || ('Could not open the camera: ' + e.message);
     $('camMsg').innerHTML = `<div class="alert error">${esc(m)}</div>`;
     $('btnOpen').classList.remove('hide');
-  }
+  } finally { mOpening = false; }
 }
 const openCamera = () => MOBILE ? openCameraMobile() : openCameraDesktop();
 // if the picture stays completely black, tell the person and open the camera list
@@ -99,7 +106,7 @@ function checkBlack(v, my) {
       const c = document.createElement('canvas'); c.width = 32; c.height = 24; const x = c.getContext('2d');
       x.drawImage(v, 0, 0, 32, 24); const d = x.getImageData(0, 0, 32, 24).data; let sum = 0;
       for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
-      if (sum / (d.length / 4) / 3 < 2) { $('camTip').textContent = 'Black screen? Tap the 🔄 button to choose another camera.'; }
+      if (sum / (d.length / 4) / 3 < 2) { $('camTip').textContent = 'Black screen? Tap the flip-camera button to choose another camera.'; }
     } catch (e) {}
   }, 2500);
 }
@@ -154,7 +161,75 @@ async function fillCamList() {
   $('camListReset').onclick = () => { forceCam = ''; saveCam(''); openCamera(); };
   $('camListClose').onclick = closeCamList;
 }
-function stopCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; track = null; torchOn = false; if (!MOBILE) { try { $('video').srcObject = null; } catch (e) {} } }
+// ---- live corner check: the guide frame turns green when all 4 black corner marks are inside it (a helper only; the server still checks the photo) ----
+let detTimer = null, detCv = null, detPrev = -2, detHold = 0, detShown = -2;
+const DET_W = 320;
+function findMark(d, cw, x0, y0, x1, y1, gw) {
+  const w = x1 - x0, h = y1 - y0; if (w < 12 || h < 12) return false;
+  const gray = new Uint8Array(w * h), hist = new Uint16Array(256);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = ((y0 + y) * cw + x0 + x) * 4, l = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; gray[y * w + x] = l; hist[l]++; }
+  let acc = 0, p90 = 255; for (let t = 0; t < 256; t++) { acc += hist[t]; if (acc >= w * h * 0.9) { p90 = t; break; } }
+  if (p90 < 80) return false;                         // too dark to judge
+  const th = p90 * 0.5, seen = new Uint8Array(w * h), maxS = Math.max(5, gw * 0.14), minS = Math.max(3, gw * 0.015);
+  for (let s = 0; s < w * h; s++) {
+    if (seen[s] || gray[s] >= th) continue;
+    const st = [s]; seen[s] = 1; let area = 0, minx = w, maxx = 0, miny = h, maxy = 0, edge = false;
+    while (st.length) {
+      const p = st.pop(), x = p % w, y = (p / w) | 0; area++;
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true;
+      if (x > 0 && !seen[p - 1] && gray[p - 1] < th) { seen[p - 1] = 1; st.push(p - 1); }
+      if (x < w - 1 && !seen[p + 1] && gray[p + 1] < th) { seen[p + 1] = 1; st.push(p + 1); }
+      if (y > 0 && !seen[p - w] && gray[p - w] < th) { seen[p - w] = 1; st.push(p - w); }
+      if (y < h - 1 && !seen[p + w] && gray[p + w] < th) { seen[p + w] = 1; st.push(p + w); }
+    }
+    if (edge) continue;                               // touches the border: a shadow or the table, not a mark
+    const bw = maxx - minx + 1, bh = maxy - miny + 1, r = bw / bh;
+    if (bw >= minS && bh >= minS && bw <= maxS && bh <= maxS && r > 0.7 && r < 1.43 && area / (bw * bh) >= 0.7) return true;
+  }
+  return false;
+}
+function cornerCount() {
+  const v = $('video'), g = $('guide'); if (!v.videoWidth || !v.videoHeight) return -1;
+  const vr = v.getBoundingClientRect(), gr = g.getBoundingClientRect(); if (!vr.width || !gr.width) return -1;
+  const sc = getComputedStyle(v).objectFit === 'contain' ? Math.min(vr.width / v.videoWidth, vr.height / v.videoHeight) : Math.max(vr.width / v.videoWidth, vr.height / v.videoHeight);
+  const ox = vr.left + (vr.width - v.videoWidth * sc) / 2, oy = vr.top + (vr.height - v.videoHeight * sc) / 2, k = DET_W / v.videoWidth;
+  const gx = (gr.left - ox) / sc * k, gy = (gr.top - oy) / sc * k, gw = gr.width / sc * k, gh = gr.height / sc * k;
+  const cw = DET_W, ch = Math.round(v.videoHeight * k);
+  if (!detCv) { detCv = document.createElement('canvas'); }
+  detCv.width = cw; detCv.height = ch; const cx = detCv.getContext('2d', {willReadFrequently: true}); cx.drawImage(v, 0, 0, cw, ch);
+  const d = cx.getImageData(0, 0, cw, ch).data; let n = 0;
+  for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const x0 = Math.max(0, Math.round(sx ? gx + gw * 0.74 : gx - gw * 0.04)), x1 = Math.min(cw, Math.round(sx ? gx + gw * 1.04 : gx + gw * 0.26));
+    const y0 = Math.max(0, Math.round(sy ? gy + gh * 0.80 : gy - gh * 0.03)), y1 = Math.min(ch, Math.round(sy ? gy + gh * 1.03 : gy + gh * 0.20));
+    if (findMark(d, cw, x0, y0, x1, y1, gw)) n++;
+  }
+  return n;
+}
+function showDetect(n) {
+  const g = $('guide'), cam = $('cam'); let pill = $('camStat');
+  if (!pill) { pill = document.createElement('div'); pill.id = 'camStat'; pill.className = 'cam-stat'; pill.setAttribute('aria-live', 'polite'); cam.appendChild(pill); }
+  g.classList.toggle('g-ok', n === 4); g.classList.toggle('g-part', n >= 2 && n < 4);
+  pill.className = 'cam-stat ' + (n === 4 ? 'ok' : n >= 2 ? 'part' : '');
+  pill.textContent = n === 4 ? '✓ Sheet detected. Hold steady, then tap the shutter.' : n >= 2 ? `Corner marks found: ${n}/4. Fit the whole sheet inside the frame.` : 'Looking for the 4 black corner marks…';
+  if (n === 4 && detShown !== 4) buzz(12);
+  detShown = n;
+}
+function startDetect() {
+  stopDetect(); detPrev = -2; detHold = 0; detShown = -2;
+  detTimer = setInterval(() => {
+    if (document.hidden || !stream || $('video').classList.contains('hide')) return;
+    let n; try { n = cornerCount(); } catch (e) { return; }
+    if (n < 0) return;
+    if (n === detPrev) detHold++; else { detPrev = n; detHold = 0; }
+    if (detHold >= 1 && n !== detShown) showDetect(n);   // same result twice in a row, so the frame does not flicker
+  }, 220);
+}
+function stopDetect() {
+  clearInterval(detTimer); detTimer = null; detShown = -2;
+  $('camStat')?.remove(); $('guide')?.classList.remove('g-ok', 'g-part');
+}
+function stopCamera() { stopDetect(); stream?.getTracks().forEach(t => t.stop()); stream = null; track = null; torchOn = false; if (!MOBILE) { try { $('video').srcObject = null; } catch (e) {} } }
 function closeCamera() {
   if (!MOBILE) openSeq++; stopCamera(); setLive(false);
   $('video').classList.add('hide'); $('guide').classList.add('hide'); $('camTip').classList.add('hide'); $('btnShot').classList.add('hide'); $('btnOpen').classList.remove('hide');
@@ -206,17 +281,27 @@ async function capture() {
 // Continue: a laser line sweeps over the photo while it uploads and is processed
 function laser(on) {
   const cam = $('cam'); cam.querySelectorAll('.laser').forEach(x => x.remove()); cam.classList.toggle('scanning', on);
-  if (on) { const l = document.createElement('div'); l.className = 'laser'; l.setAttribute('aria-hidden', 'true'); l.innerHTML = '<i></i>'; cam.appendChild(l); }
+  if (on) { const l = document.createElement('div'); l.className = 'laser'; l.setAttribute('aria-hidden', 'true'); l.innerHTML = '<i></i><span class="laser-tx" id="laserTx"></span>'; cam.appendChild(l); }
 }
+// the steps are estimated from the usual time each part takes; the bar waits at 92% until the server answers
+const STAGES = [[0, 'Uploading the picture…', 12], [1200, 'Straightening and aligning the sheet…', 35], [2600, 'Reading the Student ID bubbles…', 60], [4200, 'Reading the answers…', 80], [7000, 'Almost done…', 92]];
+let stageTimers = [];
+function stageSet(txt, pct) { const a = $('progTx'), b = $('progBar'), c = $('laserTx'); if (a) a.textContent = txt; if (b) b.style.width = pct + '%'; if (c) c.textContent = txt; }
+function stageStart() {
+  stageStop(); $('camMsg').innerHTML = '<div class="alert info prog"><div class="prog-row"><span class="spin"></span><span id="progTx"></span></div><div class="pbar"><i id="progBar"></i></div></div>';
+  STAGES.forEach(([ms, t, p]) => stageTimers.push(setTimeout(() => stageSet(t, p), ms)));
+}
+function stageStop() { stageTimers.forEach(clearTimeout); stageTimers = []; }
 async function upload() {
   if (!blob) return; $('btnContinue').disabled = true; $('btnRetakeShot').disabled = true; laser(true);
-  $('camMsg').innerHTML = '<div class="alert info"><span class="spin"></span> Cleaning and scanning the picture…</div>';
+  stageStart();
   try {
     if (!token) { S = await api('/scan/api/start', {exam_id: OMR.examId}); token = S.token; }
     const f = new FormData(); f.append('image', blob, 'sheet.jpg');
-    S = await api(`/scan/api/${token}/page`, null, f); $('camMsg').innerHTML = ''; blob = null; cur = {page: S.captured_page, warnings: S.warnings || []};
+    S = await api(`/scan/api/${token}/page`, null, f); stageStop(); stageSet('Done ✓', 100); if (!REDUCE) await wait(300); $('camMsg').innerHTML = ''; blob = null; cur = {page: S.captured_page, warnings: S.warnings || []};
     render(); 
   } catch (e) {
+    stageStop();
     $('camMsg').innerHTML = `<div class="alert error"><b>Could not use this picture.</b> ${esc(e.message)}<br>Tap <b>Retake</b> and capture again.</div>`;
   } finally { laser(false); $('btnContinue').disabled = false; $('btnRetakeShot').disabled = false; }
 }
@@ -247,11 +332,11 @@ function render() {
   if (S.id_how === 'class-list' && S.id_state === 'matched') idHtml += '<div class="alert info">Some ID rows were unclear (' + esc(badRows.join(', ')) + '), but only one student in this class fits the other rows. <b>Confirm only if the name is correct.</b></div>';
   if (!st && S.id_state !== 'matched' && (S.id_candidates || []).length) idHtml += `<div class="alert info"><b>Closest students in this class:</b><div class="actions" style="margin-top:8px;flex-wrap:wrap">${S.id_candidates.map(c => `<button class="btn small cand" data-code="${esc(c.code)}">${esc(c.name)} · ${esc(c.code)}</button>`).join('')}</div><small class="muted">These students fit the clearly shaded rows. Tap the correct name.</small></div>`;
   if (S.id_conflict) idHtml += '<div class="alert error">Pages show different Student IDs. Make sure all pages belong to the same student.</div>';
-  const pagesHtml = S.pages.filter(p => p.scanned).map(p => `<figure><img src="${p.orig}?t=${Date.now()}" alt=""><figcaption>Page ${p.page}: original capture</figcaption></figure><figure><div class="fig-wrap"><img class="clean-img" data-page="${p.page}" src="${p.clean}?t=${Date.now()}" alt=""><span class="mark-chip">4/4 alignment marks ✓</span></div><figcaption>Page ${p.page}: cleaned & aligned · <span class="legend"><i class="g"></i>correct <i class="r"></i>wrong</span> · sharpness ${p.quality?.sharpness}, brightness ${p.quality?.brightness}</figcaption></figure>`).join('');
+  const pagesHtml = S.pages.filter(p => p.scanned).map(p => `<figure><img src="${p.orig}?t=${Date.now()}" alt=""><figcaption>Page ${p.page}: original capture</figcaption></figure><figure><div class="fig-wrap"><img class="clean-img" data-page="${p.page}" src="${p.clean}?t=${Date.now()}" alt="">${(p.marks ?? 4) >= 4 ? `<span class="mark-chip">${p.marks ?? 4}/4 alignment marks ✓</span>` : ""}${(p.warnings || []).some(w => /blurry/i.test(w)) ? `<span class="mark-chip warn">Slightly blurry</span>` : ""}</div><figcaption>Page ${p.page}: cleaned & aligned · <span class="legend"><i class="g"></i>correct <i class="r"></i>wrong</span> · sharpness ${p.quality?.sharpness}, brightness ${p.quality?.brightness}</figcaption></figure>`).join('');
   const warns = [...(cur.warnings || []), ...S.pages.flatMap(p => p.warnings || [])].map(w => `<div class="alert info">${esc(w)}</div>`).join('');
   const headerImgs = S.pages.filter(p => p.scanned && p.page === 1).map(p => `<figure><img src="${p.header}?t=${Date.now()}" alt=""><figcaption>Printed header — confirm it shows this examination (EX-${String(S.exam.id).padStart(6, '0')})</figcaption></figure>`).join('');
   R.innerHTML = `
-  ${missing.length ? `<div class="alert error"><b>Incomplete scan.</b> Page(s) ${missing.join(', ')} still need to be scanned. Results cannot be saved until every page is scanned. <div class="actions" style="margin-top:8px"><button class="btn primary small" id="btnNext">📷 Scan page ${missing[0]}</button></div></div>` : ''}
+  ${missing.length ? `<div class="alert error"><b>Incomplete scan.</b> Page(s) ${missing.join(', ')} still need to be scanned. Results cannot be saved until every page is scanned. <div class="actions" style="margin-top:8px"><button class="btn primary small" id="btnNext">Scan page ${missing[0]}</button></div></div>` : ''}
   <div class="panel"><h2>1 · Images</h2>${warns}<div class="imgs">${pagesHtml}${headerImgs}</div></div>
   <div class="panel"><h2>2 · Student</h2>${S.pages.filter(p => p.scanned && p.page === 1).map(p => `<figure style="margin:0 0 10px"><img src="${p.idimg}?t=${Date.now()}" alt="Written ID" style="max-width:340px;width:100%;border:1px solid #c4d0e4;border-radius:8px"><figcaption class="muted">Student ID bubbles as read by the scanner (green = digit read, red = unclear).</figcaption></figure>`).join('')}<div class="idrow">COL - ${idBoxes}</div><p class="muted">Detected: <b>${esc(S.detected_id || 'not readable')}</b></p>${idHtml}
     <div id="editId" class="hide panel" style="background:#f7faff"><label>Correct Student ID<input id="idInput" maxlength="11" placeholder="COL-00-0000" autocapitalize="characters" autocomplete="off" inputmode="text"></label><div class="actions"><button class="btn primary small" id="btnCheckId">Check ID</button><button class="btn small" id="btnCancelId">Cancel</button></div><div id="idResult"></div></div></div>
