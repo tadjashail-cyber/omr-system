@@ -17,6 +17,27 @@ def fit_header(text, font, size, max_width):
     return text
 
 
+def course_text(info):
+    """Course on the sheet: its code (e.g. BSCS). If the course has no code yet, the first letters of its name."""
+    code = str(info.get('course_code') or '').strip()
+    if code: return code
+    name = str(info.get('course') or '').strip()
+    skip = {'of', 'in', 'and', 'the', 'for', 'on', 'at'}
+    short = ''.join(w[0] for w in name.split() if w.lower() not in skip).upper()
+    return short or name
+
+
+def subject_text(exam, info, width, size=8.5):
+    """Subject on the sheet: the name OR the code, never both. The name when it fits in `width`, otherwise only the code."""
+    try:
+        name = str(exam['subject'] or '').strip(); code = str(exam['subject_code'] or '').strip()
+    except (KeyError, IndexError, TypeError):
+        return str(info.get('subject') or '')
+    if not name: return code or str(info.get('subject') or '')
+    if not code: return name
+    return name if pdfmetrics.stringWidth(name, 'Helvetica', size) <= width else code
+
+
 def draw_fit(c, text, x, y, maxw, size=8.5, min_size=6.5):
     """Draw text on the line at y: shrink the font to fit; if still too long, wrap to two lines (second one below)."""
     text = str(text or '').strip()
@@ -85,11 +106,11 @@ def _page(c, exam, info, page, pages):
         exam_name = str(exam['exam_name'] or '').strip()
     except (KeyError, IndexError):
         exam_name = ''
-    rows = [('COURSE', info['course'], 56, 104), ('EXAMINATION NAME', exam_name or '-', 168, 116), ('YEAR / SET', info['year_set'], 294, 62)]
+    rows = [('COURSE', course_text(info), 56, 104), ('EXAMINATION NAME', exam_name or '-', 168, 116), ('YEAR / SET', info['year_set'], 294, 62)]
     for lab, val, px, mw in rows:
         c.setFont('Helvetica-Bold', 6.5); c.setFillColor(BLUE); c.drawString(px, 734, lab)
         c.setFillColor(colors.black); draw_fit(c, val, px, 724, mw)
-    for lab, val, px, mw in [('TYPE', exam['exam_type'] or '-', 56, 75), ('DATE', info['date'], 140, 75), ('SUBJECT', info['subject'], 225, 135)]:
+    for lab, val, px, mw in [('TYPE', exam['exam_type'] or '-', 56, 75), ('DATE', info['date'], 140, 75), ('SUBJECT', subject_text(exam, info, 135), 225, 135)]:
         c.setFont('Helvetica-Bold', 6.5); c.setFillColor(BLUE); c.drawString(px, 710, lab)
         c.setFont('Helvetica', 8.5); c.setFillColor(colors.black); c.drawString(px, 700, fit(str(val), 'Helvetica', 8.5, mw))
     c.setFont('Helvetica-Oblique', 6.8); c.setFillColor(colors.HexColor('#444444'))
@@ -123,7 +144,7 @@ def _page(c, exam, info, page, pages):
     for i, (bx, by, bw, bh) in enumerate(L.page_boxes(pages), 1):
         c.rect(bx, by, bw, bh, fill=1 if i == page else 0, stroke=1)
     c.setFont('Helvetica', 6.5); c.setFillColor(colors.HexColor('#444444'))
-    c.drawCentredString(W / 2, 62, f'EX-{exam["id"]:06d} | {info["subject"][:40]} | {exam["item_count"]} items | {L.describe(exam)} | Page {page}/{pages}')
+    c.drawCentredString(W / 2, 62, f'EX-{exam["id"]:06d} | {subject_text(exam, info, 190, 6.5)[:40]} | {exam["item_count"]} items | {L.describe(exam)} | Page {page}/{pages}')
     c.drawCentredString(W / 2, 28, f'{SCHOOL_NAME} | OMR EXAMINATION CHECKING SYSTEM')
 
 
