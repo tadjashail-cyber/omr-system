@@ -43,6 +43,24 @@
     setTimeout(function () { a.dataset.go = '1'; a.click(); }, 620);
   });
 
+  // Subject in the assignment card and dropdown: show the name if it fits, otherwise only the code (never both).
+  function fit() {
+    var sub = sb.querySelector('.assign .sub'), sel = sb.querySelector('.assign select'), phone = m860.matches;
+    if (sub) { sub.classList.remove('use-code'); if (phone && sub.clientWidth && sub.scrollWidth > sub.clientWidth && sub.querySelector('.sc').textContent.trim()) sub.classList.add('use-code'); }
+    if (sel) {
+      var opts = [].slice.call(sel.options), key = 'full';
+      if (phone && sel.clientWidth) {
+        var cs = getComputedStyle(sel), c = d.createElement('canvas').getContext('2d'); c.font = cs.font;
+        var room = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 28;
+        key = opts.every(function (o) { return c.measureText(o.dataset.name || o.text).width <= room; }) ? 'name' : 'code';
+      } else if (phone) return;
+      opts.forEach(function (o) { if (o.dataset[key]) o.text = phone ? o.dataset[key].replace(/ · /g, ' • ') : o.dataset[key]; });
+    }
+  }
+  fit(); if (d.fonts && d.fonts.ready) d.fonts.ready.then(fit);
+  addEventListener('resize', fit); addEventListener('orientationchange', function () { setTimeout(fit, 250); });
+  new MutationObserver(function () { setTimeout(fit, 360); }).observe(sb, { attributes: true, attributeFilter: ['class'] });
+
   addEventListener('keydown', function (e) { if (e.key === 'Escape') sb.classList.remove('open'); });
   addEventListener('pageshow', function (e) { if (e.persisted) { sb.classList.remove('open'); busy = false; if (chip) { chip.remove(); chip = null; } } });
 })();
