@@ -235,6 +235,59 @@ def read_answers(g, labels, page):
     return out
 
 
+def refine_alignment(g, labels, page):
+    """Second alignment pass. The 4 corner marks fix a flat sheet, but lens distortion or a slightly curled page still
+    shifts the bubbles in the middle. Find where the printed rings really are (template match around every expected
+    bubble), fit a smooth correction through them (outliers such as shaded bubbles are thrown out) and un-warp the page.
+    Returns g unchanged when there is not enough evidence or the shift looks wrong."""
+    try:
+        lay = L.page_layout(labels, page); r = lay['r']
+        anchors = [(b, r) for it in lay['items'] for b in it['bubbles']]
+        anchors += [(b, L.ID_R) for row in L.id_bubbles() for b in row]
+        H, W = g.shape[:2]; pad = 12
+        tmpls = {}
+        pts, offs = [], []
+        for (x, y), rad in anchors:
+            rr = int(round(rad * S))
+            if rr not in tmpls:
+                sz = 2 * (rr + 4) + 1; t = np.full((sz, sz), 255, np.uint8); cv2.circle(t, (sz // 2, sz // 2), rr, 0, 2, cv2.LINE_AA); tmpls[rr] = t
+            t = tmpls[rr]; cx, cy = _px(x, y); half = rr + pad
+            if cx - half < 0 or cy - half < 0 or cx + half >= W or cy + half >= H:
+                continue
+            patch = g[cy - half:cy + half + 1, cx - half:cx + half + 1]
+            res = cv2.matchTemplate(patch, t, cv2.TM_CCOEFF_NORMED)
+            _, mv, _, ml = cv2.minMaxLoc(res)
+            if mv < 0.5:
+                continue
+            pts.append((cx, cy)); offs.append((ml[0] - (pad - 4), ml[1] - (pad - 4)))
+        if len(pts) < 40:
+            return g
+        P = np.array(pts, np.float64); D = np.array(offs, np.float64)
+        u = (P[:, 0] - W / 2) / (W / 2); v = (P[:, 1] - H / 2) / (H / 2)
+        def terms(u, v):
+            return np.stack([np.ones_like(u), u, v, u * u, u * v, v * v, u ** 3, u * u * v, u * v * v, v ** 3], 1)
+        A = terms(u, v); keep = np.ones(len(P), bool)
+        for _ in range(4):                                         # fit, drop points that disagree, fit again
+            cx_, *_ = np.linalg.lstsq(A[keep], D[keep, 0], rcond=None); cy_, *_ = np.linalg.lstsq(A[keep], D[keep, 1], rcond=None)
+            err = np.hypot(A @ cx_ - D[:, 0], A @ cy_ - D[:, 1])
+            nk = err < 1.5
+            if nk.sum() < 40 or (nk == keep).all():
+                keep = nk if nk.sum() >= 40 else keep; break
+            keep = nk
+        if keep.sum() < 40 or err[keep].mean() > 1.0:
+            return g
+        gy_, gx_ = np.mgrid[0:H, 0:W].astype(np.float32)
+        T = terms(((gx_ - W / 2) / (W / 2)).ravel().astype(np.float64), ((gy_ - H / 2) / (H / 2)).ravel().astype(np.float64))
+        dx = (T @ cx_).reshape(H, W).astype(np.float32); dy = (T @ cy_).reshape(H, W).astype(np.float32)
+        if max(float(np.abs(dx).max()), float(np.abs(dy).max())) > 16:
+            return g                                               # not a believable correction
+        if max(float(np.abs(dx).max()), float(np.abs(dy).max())) < 1.6:
+            return g                                               # already aligned
+        return cv2.remap(g, gx_ + dx, gy_ + dy, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    except Exception:
+        return g
+
+
 def layout_matches(g, labels, page):
     """Check that printed bubble rings sit where this exam's layout expects them (rejects other exams)."""
     lay = L.page_layout(labels, page); r = lay['r']
@@ -267,6 +320,7 @@ def process_page(image_bytes, labels, total_pages):
     if page_no is None:
         return {'ok': False, 'quality': q, 'cleaned': g, 'original': img,
                 'error': 'The page number box could not be read. This may be a sheet from another examination or an unclear photo.'}
+    g = refine_alignment(g, labels, page_no)
     ok_layout, ratio = layout_matches(g, labels, page_no)
     if not ok_layout:
         return {'ok': False, 'quality': q, 'cleaned': g, 'original': img,
