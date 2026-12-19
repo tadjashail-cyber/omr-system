@@ -277,7 +277,7 @@ def process_page(image_bytes, labels, total_pages):
     answers = read_answers(g, labels, page_no)
     header = g[_px(0, 842)[1]:_px(0, L.Y_START)[1], :]
     idcrop = id_review_image(g, rows)
-    return {'ok': True, 'quality': q, 'warnings': warnings, 'page': page_no, 'layout_ratio': ratio,
+    return {'ok': True, 'marks': 4, 'quality': q, 'warnings': warnings, 'page': page_no, 'layout_ratio': ratio,
             'id_digits': digits, 'id_rows': rows, 'id_grid_ok': id_grid_ok, 'answers': answers, 'cleaned': g, 'original': img, 'header': header, 'idcrop': idcrop}
 
 
