@@ -84,7 +84,7 @@ def register(app, D):
         return {'token': d['token'], 'exam': {'id': e['id'], 'subject': e['subject'], 'type': e['exam_type'], 'items': e['item_count'], 'pages': total_pages,
                                               'year': e['year_level'], 'set': e['class_set']},
                 'pages': [{'page': p, 'scanned': str(p) in pages, 'warnings': pages[str(p)]['warnings'] if str(p) in pages else [],
-                           'quality': pages[str(p)]['quality'] if str(p) in pages else None,
+                           'quality': pages[str(p)]['quality'] if str(p) in pages else None, 'marks': pages[str(p)].get('marks', 4) if str(p) in pages else None,
                            'orig': f'/scan/img/{d["token"]}/p{p}_orig.jpg' if str(p) in pages else None, 'clean': f'/scan/img/{d["token"]}/p{p}_clean.jpg' if str(p) in pages else None,
                            'header': f'/scan/img/{d["token"]}/p{p}_header.jpg' if str(p) in pages else None, 'idimg': f'/scan/img/{d["token"]}/p{p}_id.jpg' if str(p) in pages else None} for p in range(1, total_pages + 1)],
                 'complete': len(pages) == total_pages, 'id_state': id_state, 'id_candidates': (resolve_id(first, e)[2] if first and not d['id_confirmed'] else []), 'id_how': (first or {}).get('id_how'), 'detected_id': d['detected_id'], 'id_digits': first['id_digits'] if first else None, 'id_rows': [{'status': r['status'], 'digit': r['digit']} for r in (first or {}).get('id_rows', [])] if first else None, 'id_grid_ok': (first or {}).get('id_grid_ok', True), 'id_auto': bool(d['id_confirmed'] and not d['id_corrected'] and d['verified_code'] == d['detected_id'] and (first or {}).get('id_how') == 'bubbles'),
@@ -147,7 +147,7 @@ def register(app, D):
         cv2.imwrite(os.path.join(fol, f'p{p}_id.jpg'), r['idcrop'], [cv2.IMWRITE_JPEG_QUALITY, 92])
         pages = json.loads(d['pages_json'] or '{}')
         rows = r['id_rows']
-        pages[str(p)] = {'answers': r['answers'], 'id_digits': r['id_digits'], 'id_rows': rows, 'id_grid_ok': r['id_grid_ok'], 'id_conf': [1.0 if x['status'] == 'ok' else 0.0 for x in rows], 'quality': r['quality'], 'warnings': r['warnings']}
+        pages[str(p)] = {'answers': r['answers'], 'id_digits': r['id_digits'], 'id_rows': rows, 'id_grid_ok': r['id_grid_ok'], 'id_conf': [1.0 if x['status'] == 'ok' else 0.0 for x in rows], 'quality': r['quality'], 'warnings': r['warnings'], 'marks': r.get('marks', 4)}
         code, how, _c = resolve_id(pages[str(p)], e); pages[str(p)]['id_code'] = code; pages[str(p)]['id_how'] = how
         # identity: prefer a page whose six rows were all clearly shaded and match a real student; otherwise the first page that yields an ID.
         det = None
