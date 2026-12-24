@@ -4,7 +4,7 @@
 {% set current_type = (form.get('exam_type') or exam.exam_type or 'Quiz')|lower %}
 <option value="Quiz" {% if current_type == 'quiz' %}selected{% endif %}>Quiz</option>
 <option value="Unit Test" {% if current_type == 'unit test' %}selected{% endif %}>Unit Test</option>
-<option value="Mock Exam" {% if current_type == 'mock exam' %}selected{% endif %}>Mock Exam</option>
+{% if exam.year_level == '4th Year' %}<option value="Mock Exam" {% if current_type == 'mock exam' %}selected{% endif %}>Mock Exam</option>{% endif %}
 <option value="Exam" {% if current_type == 'exam' %}selected{% endif %}>Exam</option>
 </select></label>
 <label>Examination date<input type="date" name="exam_date" value="{{ form.get('exam_date') or exam.exam_date or '' }}"></label></div>
