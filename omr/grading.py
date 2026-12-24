@@ -57,11 +57,44 @@ def class_scopes(conn, course_id):
     return [list(x) for x in d if isinstance(x, (list, tuple)) and len(x) == 3]
 
 
+def _exam_passing(rows, course_id):
+    try: return {k: float(v) for k, v in json.loads(rows.get(f'exam_passing:{course_id}') or '{}').items()}
+    except (ValueError, TypeError, AttributeError): return {}
+
+
+def is_percent(cat, c):
+    """Categories graded on their own (Mock Exam, and any without a weight) are plain percentages: no formula."""
+    return cat in individual_cats(c)
+
+
+def pass_mark(c, cat):
+    """Passing percentage of one category. Used by Examination Records and Subject Grades alike."""
+    e = c['exam_passing']
+    return c['cat_passing'].get(cat, e.get(cat, e.get('default', c['passing'])))
+
+
+def regrade(conn, course_id, cats=None):
+    """Recompute saved records of the given categories (default: the percentage ones). Teacher-typed remarks are kept."""
+    c = cfg(conn, course_id); cats = individual_cats(c) if cats is None else cats
+    auto = (None, '', 'Passed', 'Failed')
+    for r in conn.execute('SELECT * FROM grade_records WHERE course_id=?', (course_id,)).fetchall():
+        if r['activity_type'] not in cats or not r['total']: continue
+        gr = grade_for(r['earned'], r['total'], c, r['activity_type'])
+        rem = remarks_for(gr, c, r['activity_type']) if r['remarks'] in auto else r['remarks']
+        if (gr, rem) != (r['computed_grade'], r['remarks']):
+            conn.execute('UPDATE grade_records SET computed_grade=?,remarks=? WHERE id=?', (gr, rem, r['id']))
+    for r in conn.execute('SELECT r.id,r.score,r.total_items,r.remarks,e.exam_type FROM results r JOIN exams e ON e.id=r.exam_id WHERE e.course_id=?', (course_id,)).fetchall():
+        kind = r['exam_type'] if r['exam_type'] in CATEGORIES else 'Quiz'
+        if kind not in cats or not r['total_items']: continue
+        rem = remarks_for(grade_for(r['score'], r['total_items'], c, kind), c, kind)
+        if rem != r['remarks']: conn.execute('UPDATE results SET remarks=? WHERE id=?', (rem, r['id']))
+
+
 def cfg(conn, course_id=None):
     rows = {r['key']: r['value'] for r in conn.execute('SELECT key,value FROM settings')}
     mult, base = course_formula(conn, course_id)
     c = {'method': 'percentage' if (mult, base) == (100.0, 0.0) else 'formula', 'passing': float(rows.get('passing_grade', 75)),
-         'mult': mult, 'base': base, 'weights': {}, 'cat_passing': {}, 'saved': False, 'released': grades_released(conn, course_id)}
+         'mult': mult, 'base': base, 'exam_passing': _exam_passing(rows, course_id), 'weights': {}, 'cat_passing': {}, 'saved': False, 'released': grades_released(conn, course_id)}
     g = course_grading(conn, course_id)
     if g:
         c['saved'] = True; c['weights'] = g['weights']; c['cat_passing'] = g['passing']
@@ -73,14 +106,16 @@ def individual_cats(c):
     return [k for k in CATEGORIES if k not in c['weights']] if c['saved'] else list(SEPARATE)
 
 
-def grade_for(earned, total, c):
+def grade_for(earned, total, c, cat=None):
     if not total: return None
     pct = max(0.0, min(100.0, earned / total * 100.0))
+    if cat and is_percent(cat, c): return round(pct, 2)
     return round(pct * c['mult'] / 100.0 + c['base'], 2)
 
 
-def remarks_for(grade, c):
-    return None if grade is None else ('Passed' if grade >= c['passing'] else 'Failed')
+def remarks_for(grade, c, cat=None):
+    if grade is None: return None
+    return 'Passed' if grade >= (pass_mark(c, cat) if cat and is_percent(cat, c) else c['passing']) else 'Failed'
 
 
 def subject_grade(records, c):
@@ -107,6 +142,6 @@ def category_grades(records, c, cats=None):
     out = {}
     for cat in (CATEGORIES if cats is None else cats):
         rs = [r for r in records if r['activity_type'] == cat and r['total']]
-        g = grade_for(sum(r['earned'] for r in rs), sum(r['total'] for r in rs), c) if rs else None
-        out[cat] = {'grade': g, 'result': None if g is None else ('Passed' if g >= c['cat_passing'].get(cat, c['passing']) else 'Failed')}
+        g = grade_for(sum(r['earned'] for r in rs), sum(r['total'] for r in rs), c, cat) if rs else None
+        out[cat] = {'grade': g, 'result': None if g is None else remarks_for(g, c, cat)}
     return out
