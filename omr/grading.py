@@ -6,6 +6,8 @@ import json
 
 
 CATEGORIES = ('Quiz', 'Unit Test', 'Mock Exam', 'Exam')
+SEPARATE = ('Mock Exam',)                    # pre-board: always graded on its own, never in the combined subject grade
+MOCK_YEAR = '4th Year'                       # the only year level that takes a Mock Exam
 DEFAULT_MULT, DEFAULT_BASE = 40.0, 60.0     # Value 1 and Value 2 until the Course Admin changes them
 
 
@@ -20,6 +22,10 @@ def course_grading(conn, course_id):
     except ValueError: d = None
     if not isinstance(d, dict) or not ({'weights', 'passing', 'method'} & set(d)): return None
     w = {k: float(v) for k, v in (d.get('weights') or {}).items() if k in CATEGORIES and float(v) > 0}
+    if any(k in w for k in SEPARATE):        # older saves: take Mock Exam out and bring the rest back to 100%
+        w = {k: v for k, v in w.items() if k not in SEPARATE}
+        total = sum(w.values())
+        w = {k: v * 100 / total for k, v in w.items()}
     p = {k: float(v) for k, v in (d.get('passing') or {}).items() if k in CATEGORIES and k not in w}
     return {'weights': w, 'passing': p}
 
@@ -64,7 +70,7 @@ def cfg(conn, course_id=None):
 
 def individual_cats(c):
     """Categories graded on their own: all those without a weight, once the Course Admin saved a Grading Method."""
-    return [k for k in CATEGORIES if k not in c['weights']] if c['saved'] else []
+    return [k for k in CATEGORIES if k not in c['weights']] if c['saved'] else list(SEPARATE)
 
 
 def grade_for(earned, total, c):
@@ -80,7 +86,7 @@ def remarks_for(grade, c):
 def subject_grade(records, c):
     """records: iterable of dicts with activity_type, earned, total. Weighted by activity type when weights are
     configured (weights sum need not be 100); otherwise points are pooled."""
-    recs = [r for r in records if r['total']]
+    recs = [r for r in records if r['total'] and r['activity_type'] not in SEPARATE]
     if not recs: return None
     w = c['weights']
     if w:
