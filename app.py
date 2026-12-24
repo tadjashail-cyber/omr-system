@@ -12,7 +12,7 @@ except ImportError: _backup_db = None
 from omr.generator import make_answer_sheet
 from final_cards import build_cards, final_scopes, split_by_sem, SEMESTERS, NO_SEM
 from exporter import make_file
-from omr.grading import cfg, grade_for, remarks_for, subject_grade, category_grades, course_grading, course_formula, individual_cats, class_scopes, CATEGORIES
+from omr.grading import cfg, grade_for, remarks_for, subject_grade, category_grades, course_grading, course_formula, individual_cats, class_scopes, CATEGORIES, SEPARATE, MOCK_YEAR
 from omr import layout as LAYOUT
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -1562,6 +1562,7 @@ def create_exam():
         elif not exam_name: flash('Enter the examination name.', 'error')
         elif len(exam_name) > 120: flash('Examination name must be 120 characters or fewer.', 'error')
         elif kind is None: flash('Choose a valid examination type.', 'error')
+        elif kind in SEPARATE and year != MOCK_YEAR: flash('Mock Exam (pre-board) is for 4th Year only.', 'error')
         elif err: flash(err, 'error')
         elif ans is None: flash('Select exactly one correct answer for every item. The key cannot be saved while any item is missing.', 'error')
         else:
@@ -1628,6 +1629,7 @@ def edit_setup(eid):
         elif not exam_name: flash('Enter the examination name.', 'error')
         elif len(exam_name) > 120: flash('Examination name must be 120 characters or fewer.', 'error')
         elif kind is None: flash('Choose a valid examination type.', 'error')
+        elif kind in SEPARATE and e['year_level'] != MOCK_YEAR: flash('Mock Exam (pre-board) is for 4th Year only.', 'error')
         elif len(subject) > 80: flash('Subject must be 80 characters or fewer.', 'error')
         elif err: flash(err, 'error')
         else:
@@ -1750,6 +1752,24 @@ def _decorate(rows):
     return [dict(r, student_name=st[r['student_id']]['full_name'], student_code=st[r['student_id']]['student_code'], course_name=cn.get(r['course_id'], '')) for r in rows]
 
 
+def group_scores(rows, year_key='year_level', set_key='class_set'):
+    """One block per Year Level + Class Set + Subject, so scores and grades of different classes are never mixed."""
+    groups = {}
+    for r in rows:
+        groups.setdefault((r.get(year_key) or '', r.get(set_key) or '', r.get('subject') or ''), []).append(r)
+    order = lambda k: (YEARS.index(k[0]) if k[0] in YEARS else 99, k[2].lower(), k[1])
+    return [{'year': k[0], 'set': k[1], 'subject': k[2], 'rows': groups[k]} for k in sorted(groups, key=order)]
+
+
+def sort_records(rows):
+    """Inside a block: Quiz, Unit Test, Exam, Mock Exam; then each activity; then student name."""
+    order = {'Quiz': 0, 'Unit Test': 1, 'Exam': 2, 'Mock Exam': 3}
+    return sorted(rows, key=lambda r: (order.get(r['activity_type'], 9), r['record_date'] or '', (r['activity_name'] or '').lower(), r['student_name'].lower()))
+
+
+app.jinja_env.globals.update(group_scores=group_scores, sort_records=sort_records)
+
+
 @app.route('/results')
 @login_required
 def results():
@@ -1777,6 +1797,7 @@ def _form_record(f, a, u, rid=None):
     ry, rs = _record_class(conn, s, a)      # home class, or the class of the subject an irregular student was added to
     name = f.get('activity_name', '').strip(); typ = f.get('activity_type')
     if not name or typ not in ACTIVITY_TYPES: raise ValueError('Enter the activity name and type.')
+    if typ in SEPARATE and ry != MOCK_YEAR: raise ValueError('Mock Exam (pre-board) is for 4th Year only.')
     try: earned = float(f.get('earned')); total = float(f.get('total'))
     except (TypeError, ValueError): raise ValueError('Earned and total points must be numbers.')
     if total <= 0 or earned < 0 or earned > total: raise ValueError('Earned points must be between 0 and the total possible points.')
@@ -1860,7 +1881,7 @@ def _summary_rows(u, a, args):
     for k, v in by.items():
         c = cfgs.setdefault(v[0]['course_id'], cfg(conn, v[0]['course_id']))
         ic = individual_cats(c); g = subject_grade(v, c) if (c['weights'] or not c['saved']) else None
-        rows.append({'name': st[k[0]]['full_name'], 'code': st[k[0]]['student_code'], 'subject': k[1], 'year': k[2], 'n': len(v), 'drafts': sum(1 for x in v if x['status'] == 'draft'),
+        rows.append({'name': st[k[0]]['full_name'], 'code': st[k[0]]['student_code'], 'subject': k[1], 'year': k[2], 'set': v[0]['class_set'], 'n': len(v), 'drafts': sum(1 for x in v if x['status'] == 'draft'),
                      'individual': bool(ic), 'cats': category_grades(v, c, ic) if ic else None, 'grade': g, 'result': remarks_for(g, c)})
     return sorted(rows, key=lambda r: (r['subject'], r['name']))
 
@@ -1943,12 +1964,17 @@ def grading_method():
             if mode not in ('', 'weighted', 'individual'): raise ValueError('Choose Weighted / Multiply or Individual / Per-Category.')
             if mode == 'weighted':
                 for cat in CATEGORIES:
+                    if cat in SEPARATE: continue
                     w = val('w_' + cat, f'Weight for {cat}')
                     if w: weights[cat] = w
                 if not weights: raise ValueError('Weighted / Multiply: fill the weight of at least one category.')
                 if abs(sum(weights.values()) - 100) > 0.001: raise ValueError(f'The weights must add up to 100% (now {sum(weights.values()):g}%).')
             elif mode == 'individual':
                 for cat in CATEGORIES:
+                    p_ = val('p_' + cat, f'Passing grade for {cat}')
+                    if p_ is not None: passing[cat] = p_
+            if mode:       # Mock Exam has its own passing grade with either method
+                for cat in SEPARATE:
                     p_ = val('p_' + cat, f'Passing grade for {cat}')
                     if p_ is not None: passing[cat] = p_
             ep_new = None
@@ -1970,7 +1996,7 @@ def grading_method():
                              (f"course_grading:{u['course_id']}", json.dumps({'method': mode, 'weights': weights, 'passing': passing})))
             if ep_new is not None:
                 conn.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                             (f"exam_passing:{u['course_id']}", json.dumps({'default': ep_new})))
+                             (f"exam_passing:{u['course_id']}", json.dumps({'default': ep_new, **{k: passing[k] for k in SEPARATE if k in passing}})))
             if fnew is not None:
                 conn.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                              (f"course_formula:{u['course_id']}", json.dumps(fnew)))
