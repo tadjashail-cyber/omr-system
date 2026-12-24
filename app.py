@@ -181,7 +181,7 @@ PAGE_TITLES = {'login': 'Sign in', 'signup': 'Create account', 'dashboard': 'Das
                'edit_key': 'Answer Key', 'edit_setup': 'Exam Setup', 'sheet_preview': 'Answer Sheet Preview', 'scan': 'Scan Answer Sheets', 'scanner': 'Scan Answer Sheets',
                'change_password': 'Account Settings', 'year_end': 'Year-end Cleanup', 'select_assignment': 'Select Assignment', 'my_records': 'My Records', 'setup': 'First-time Setup', 'blocked_logins': 'Blocked Logins',
                'subjects_page': 'Subjects', 'exam_records': 'Examination Records', 'exam_records_student': 'Examination Records', 'exam_item_analysis': 'Item Analysis',
-               'grade_calculator': 'Grade Calculator', 'my_exam_analysis': 'Item Analysis'}
+               'grade_calculator': 'Grade Calculator', 'mock_records': 'Mock Exam Records', 'mock_student': 'Mock Exam Records', 'my_exam_analysis': 'Item Analysis'}
 
 
 @app.context_processor
@@ -2078,6 +2078,7 @@ def my_records():
     return resp
 
 
+from mock_records import mock_students, get_weights, save_weights
 from exam_records import CATS as EXAM_CATS, sync_missed, boxes_for, item_analysis, class_exams, final_grade, passing_settings
 
 
@@ -2144,6 +2145,9 @@ def my_exam_analysis(eid):
     return render_template('item_analysis.html', s=st, e=e, ia=item_analysis(conn, eid, st['id']), back=url_for('my_records'))
 
 
+CALC_CATS = [c for c in EXAM_CATS if c not in SEPARATE]     # Mock Exam belongs to the Course Admin, not to the teacher's calculator
+
+
 def _calc_extras(f, sid):
     out = []
     for j in range(5):
@@ -2180,10 +2184,10 @@ def grade_calculator():
     if stage in ('calculate', 'save') and ids and not err:
         for sid in ids:
             bx = boxes_for(conn, sid, a['course_id'], subj, sy=view_sy()); cat_pct = {}
-            tot = {c: [0.0, 0.0] for c in EXAM_CATS}
+            tot = {c: [0.0, 0.0] for c in CALC_CATS}
             for _k, box in bx.items():
-                for c in EXAM_CATS: tot[c][0] += box[c]['earned']; tot[c][1] += box[c]['total']
-            for c in EXAM_CATS: cat_pct[c] = round(tot[c][0] / tot[c][1] * 100, 2) if tot[c][1] else None
+                for c in CALC_CATS: tot[c][0] += box[c]['earned']; tot[c][1] += box[c]['total']
+            for c in CALC_CATS: cat_pct[c] = round(tot[c][0] / tot[c][1] * 100, 2) if tot[c][1] else None
             try: ex = _calc_extras(f, sid)
             except ValueError as e: err = f'{by[sid]["full_name"]}: {e}'; rows = []; break
             g, notes = final_grade(cat_pct, weights, [(e_, t_, w_) for _n, e_, t_, w_ in ex])
@@ -2201,14 +2205,14 @@ def grade_calculator():
             return redirect(url_for('grade_calculator', subject=subj if subjs else None))
     elif stage == 'pick' and ids and not err:     # show the reference scores of the chosen students
         for sid in ids:
-            bx = boxes_for(conn, sid, a['course_id'], subj, sy=view_sy()); tot = {c: [0.0, 0.0] for c in EXAM_CATS}
+            bx = boxes_for(conn, sid, a['course_id'], subj, sy=view_sy()); tot = {c: [0.0, 0.0] for c in CALC_CATS}
             for box in bx.values():
-                for c in EXAM_CATS: tot[c][0] += box[c]['earned']; tot[c][1] += box[c]['total']
-            rows.append({'s': by[sid], 'cat': {c: (round(tot[c][0] / tot[c][1] * 100, 2) if tot[c][1] else None) for c in EXAM_CATS}, 'raw': tot, 'extras': [], 'grade': None})
+                for c in CALC_CATS: tot[c][0] += box[c]['earned']; tot[c][1] += box[c]['total']
+            rows.append({'s': by[sid], 'cat': {c: (round(tot[c][0] / tot[c][1] * 100, 2) if tot[c][1] else None) for c in CALC_CATS}, 'raw': tot, 'extras': [], 'grade': None})
     if stage == 'calculate':
         for r in rows: r['raw'] = None
     saved = conn.execute('SELECT c.*, s.full_name, s.student_code FROM calc_grades c JOIN students s ON s.id=c.student_id WHERE c.teacher_id=? AND c.course_id=? AND c.year_level=? AND c.class_set=? ORDER BY s.full_name', (u['id'], a['course_id'], a['year_level'], a['class_set'])).fetchall()
-    return render_template('grade_calculator.html', studs=studs, ids=ids, rows=rows, weights=weights, err=err, subj=subj, subjs=subjs, saved=saved, passing=passing, cats=EXAM_CATS, stage=stage, gf=gcfg)
+    return render_template('grade_calculator.html', studs=studs, ids=ids, rows=rows, weights=weights, err=err, subj=subj, subjs=subjs, saved=saved, passing=passing, cats=CALC_CATS, stage=stage, gf=gcfg)
 
 
 @app.route('/grade-calculator/<int:cid>/delete', methods=['POST'])
@@ -2221,6 +2225,40 @@ def grade_calc_delete(cid):
 
 import scan_api
 scan_api.register(app, dict(db=db, roles=roles, current_user=current_user, active_assignment=active_assignment, visible_exams=visible_exams, ID_RE=ID_RE, _exam_or_404=_exam_or_404))
+
+
+
+# ---- Mock Exam records and calculator (Course Admin) ---------------------------
+@app.route('/mock-records', methods=['GET', 'POST'], endpoint='mock_records')
+@roles('admin')
+def mock_records_page():
+    u = current_user(); conn = db()
+    if request.method == 'POST':
+        w = {}
+        try:
+            if request.form.get('action') != 'clear':
+                for k, raw in zip(request.form.getlist('subject'), request.form.getlist('weight')):
+                    if not raw.strip(): continue
+                    v = float(raw)
+                    if not 0 <= v <= 100: raise ValueError
+                    if v: w[k] = v
+            if w and not abs(sum(w.values()) - 100) <= 0.001: flash(f'The weights must add up to 100% (now {sum(w.values()):g}%).', 'error')
+            else: save_weights(conn, u['course_id'], w); flash('Mock Exam calculation saved.', 'success')
+        except ValueError: flash('Each weight must be a number from 0 to 100.', 'error')
+        return redirect(url_for('mock_records'))
+    studs, subjects, passing = mock_students(conn, u, sy=view_sy()); weights = get_weights(conn, u['course_id'])
+    return render_template('mock_records.html', studs=studs, subjects=subjects, passing=passing, weights=weights,
+                           unweighted=[n for k, n in subjects.items() if k not in weights])
+
+
+@app.route('/mock-records/student/<int:sid>')
+@roles('admin')
+def mock_student(sid):
+    u = current_user(); conn = db()
+    studs, _subjects, passing = mock_students(conn, u, sy=view_sy())
+    s_ = next((x for x in studs if x['id'] == sid), None)
+    if not s_: abort(404)
+    return render_template('mock_student.html', s=s_, passing=passing, weights=get_weights(conn, u['course_id']))
 
 
 if __name__ == '__main__':
