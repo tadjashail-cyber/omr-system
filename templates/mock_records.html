@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% from '_macros.html' import empty %}{% block content %}
+<div class="page-head"><div><div class="eyebrow">COURSE ADMIN</div><h1>Mock Exam records</h1><p class="muted">Pre-board results of {{ me.course_name }}. Passing: {{ '%g'|format(passing) }}%. Click a student's name to see which subjects were passed or failed.</p></div></div>
+<section class="panel"><h2>Students</h2><div class="table-wrap"><table><thead><tr><th>Name</th><th>Class</th><th>Passed subjects</th><th>Failed subjects</th><th>Overall</th><th>Result</th></tr></thead><tbody>
+{% for s in studs %}<tr><td><a href="{{ url_for('mock_student', sid=s.id) }}"><b>{{ s.name }}</b></a><small>{{ s.code }}</small></td><td>{{ s.year }} · {{ s.set }}</td><td>{{ s.passed }}</td><td>{{ s.failed }}</td><td>{{ ('%g'|format(s.overall) ~ '%') if s.overall is not none else '—' }}</td><td><span class="pill {{ 'ok' if s.result=='PASSED' else 'bad' if s.result=='FAILED' else 'warn' }}">{{ s.result }}</span></td></tr>
+{% else %}<tr><td colspan="6">{{ empty('file','No Mock Exam records yet','Records appear after a teacher scans a Mock Exam.') }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% if subjects %}<section class="panel"><h2>Mock Exam calculator</h2>
+<p class="muted">Leave every weight blank to compute Overall as total correct ÷ total items. Or give each subject a weight (%); the weights must add up to 100. A student without a record in a weighted subject shows INCOMPLETE.</p>
+{% if weights and unweighted %}<div class="alert info">Not counted in Overall (no weight): {{ unweighted|join(', ') }}.</div>{% endif %}
+<form method="post">{{ csrf() }}<div class="form-grid">{% for k, name in subjects.items() %}<label>{{ name }} (%)<input type="hidden" name="subject" value="{{ k }}"><input type="number" step="0.01" min="0" max="100" name="weight" inputmode="decimal" value="{{ '%g'|format(weights[k]) if k in weights else '' }}"></label>{% endfor %}</div>
+<div class="bar"><button class="btn primary">Save and calculate</button><button class="btn" name="action" value="clear">Clear weights</button></div></form></section>{% endif %}
+{% endblock %}
