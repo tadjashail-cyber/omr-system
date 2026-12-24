@@ -12,7 +12,7 @@ except ImportError: _backup_db = None
 from omr.generator import make_answer_sheet
 from final_cards import build_cards, final_scopes, split_by_sem, SEMESTERS, NO_SEM
 from exporter import make_file
-from omr.grading import cfg, grade_for, remarks_for, subject_grade, category_grades, course_grading, course_formula, individual_cats, class_scopes, CATEGORIES, SEPARATE, MOCK_YEAR
+from omr.grading import cfg, grade_for, remarks_for, subject_grade, category_grades, course_grading, course_formula, individual_cats, class_scopes, CATEGORIES, SEPARATE, MOCK_YEAR, regrade
 from omr import layout as LAYOUT
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -39,6 +39,18 @@ app.config.update(PERMANENT_SESSION_LIFETIME=timedelta(days=REMEMBER_DAYS), SESS
                   SESSION_COOKIE_SECURE=os.environ.get('OMR_HTTPS') == '1', SCAN_FOLDER=os.path.join(BASE, 'uploads', 'scans'))
 os.makedirs(app.config['SCAN_FOLDER'], exist_ok=True)
 init_db()
+
+
+def _regrade_saved():
+    """Records saved before percentages were used for separately graded categories are corrected at start."""
+    conn = get_db()
+    try:
+        for c in conn.execute('SELECT id FROM courses').fetchall(): regrade(conn, c['id'])
+        conn.commit()
+    finally: conn.close()
+
+
+_regrade_saved()
 ID_RE = re.compile(r'^COL-\d{2}-\d{4}$')
 EXAM_TYPES = ('Quiz', 'Unit Test', 'Mock Exam', 'Exam')
 MAX_ITEMS_SAFETY = 1000   # NOT a setting and not shown anywhere: only stops a typo (e.g. 999999) from freezing the browser/server
@@ -1597,9 +1609,9 @@ def edit_key(eid):
         c = cfg(conn, e['course_id'])
         for r in conn.execute('SELECT * FROM results WHERE exam_id=?', (eid,)).fetchall():
             sa = json.loads(r['answers_json'] or '[]'); sc = sum(1 for p, k in zip(sa, ans) if p and p == k); pct = round(sc / len(ans) * 100, 2)
-            gr = grade_for(sc, len(ans), c)
-            conn.execute('UPDATE results SET score=?,percentage=?,remarks=? WHERE id=?', (sc, pct, remarks_for(gr, c), r['id']))
-            conn.execute("UPDATE grade_records SET earned=?,total=?,computed_grade=?,remarks=?,updated_at=? WHERE exam_id=? AND student_id=? AND status='draft'", (sc, len(ans), gr, remarks_for(gr, c), datetime.now().isoformat(), eid, r['student_id'])).rowcount
+            kind = e['exam_type'] or 'Quiz'; gr = grade_for(sc, len(ans), c, kind)
+            conn.execute('UPDATE results SET score=?,percentage=?,remarks=? WHERE id=?', (sc, pct, remarks_for(gr, c, kind), r['id']))
+            conn.execute("UPDATE grade_records SET earned=?,total=?,computed_grade=?,remarks=?,updated_at=? WHERE exam_id=? AND student_id=? AND status='draft'", (sc, len(ans), gr, remarks_for(gr, c, kind), datetime.now().isoformat(), eid, r['student_id'])).rowcount
         conn.commit(); flash('Answer key updated; saved results were re-graded. Published grades were not changed — review and re-publish if needed.', 'success'); return redirect(url_for('edit_key', eid=eid) + '#generate')
     keys = conn.execute('SELECT * FROM answer_keys WHERE exam_id=? ORDER BY item_no', (eid,)).fetchall()
     chosen = {str(k['item_no']): (k['correct_answer'] or '') for k in keys}
@@ -1801,9 +1813,9 @@ def _form_record(f, a, u, rid=None):
     try: earned = float(f.get('earned')); total = float(f.get('total'))
     except (TypeError, ValueError): raise ValueError('Earned and total points must be numbers.')
     if total <= 0 or earned < 0 or earned > total: raise ValueError('Earned points must be between 0 and the total possible points.')
-    c = cfg(conn, s['course_id']); gr = grade_for(earned, total, c)
+    c = cfg(conn, s['course_id']); gr = grade_for(earned, total, c, typ)
     return dict(student_id=sid, course_id=s['course_id'], year_level=ry, class_set=rs, subject=_subject_value(a, f), subject_code=(a['subject_code'] if (a['subject'] or '') not in ('*', 'ALL') else None), activity_name=name, activity_type=typ,
-                record_date=f.get('record_date') or datetime.now().strftime('%Y-%m-%d'), earned=earned, total=total, computed_grade=gr, remarks=f.get('remarks', '').strip() or remarks_for(gr, c))
+                record_date=f.get('record_date') or datetime.now().strftime('%Y-%m-%d'), earned=earned, total=total, computed_grade=gr, remarks=f.get('remarks', '').strip() or remarks_for(gr, c, typ))
 
 
 @app.route('/records/new', methods=['GET', 'POST'])
@@ -1991,6 +2003,7 @@ def grading_method():
                 if m_ < 0 or b_ < 0: raise ValueError('Value 1 and Value 2 cannot be negative.')
                 if abs(m_ + b_ - 100) > 0.001: raise ValueError(f'Value 1 + Value 2 must be 100 so that a perfect score gives 100 (now {m_ + b_:g}).')
                 fnew = {'mult': m_, 'base': b_}
+            old_cats = individual_cats(cfg(conn, u['course_id']))
             if mode:       # a method was picked (radio); saving only the passing % must not touch the grading method
                 conn.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                              (f"course_grading:{u['course_id']}", json.dumps({'method': mode, 'weights': weights, 'passing': passing})))
@@ -2000,6 +2013,7 @@ def grading_method():
             if fnew is not None:
                 conn.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                              (f"course_formula:{u['course_id']}", json.dumps(fnew)))
+            regrade(conn, u['course_id'], set(old_cats) | set(individual_cats(cfg(conn, u['course_id']))))
             conn.commit(); flash('Grading method saved.', 'success')
             return redirect(url_for('subject_summary'))
         except ValueError as e: flash(str(e), 'error'); cur = {'method': f.get('gm_mode', ''), 'weights': {k: f.get('w_' + k, '') for k in CATEGORIES}, 'passing': {k: f.get('p_' + k, '') for k in CATEGORIES}}; pass_pct = f.get('ep_default', pass_pct); fm1, fm2 = f.get('f_mult', fm1), f.get('f_base', fm2)

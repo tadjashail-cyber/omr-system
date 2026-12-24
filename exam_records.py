@@ -3,18 +3,14 @@ Category overall % = total correct / total items of that category (never an aver
 import json
 from datetime import date, datetime
 from access import enrolled_in, extra_students
+from omr.grading import cfg, pass_mark
 
 CATS = ('Quiz', 'Unit Test', 'Mock Exam', 'Exam')
 
 
 def passing_for(conn, course_id, cat):
-    """Passing % for examination results, set by the Course Admin (default for all categories, optional per category)."""
-    r = conn.execute('SELECT value FROM settings WHERE key=?', (f'exam_passing:{course_id}',)).fetchone()
-    try: d = json.loads(r['value']) if r else {}
-    except ValueError: d = {}
-    g = conn.execute("SELECT value FROM settings WHERE key='passing_grade'").fetchone()
-    default = float(d.get('default', g['value'] if g else 75))
-    return float(d.get(cat, default))
+    """Passing % for examination results (the category's own, else the Course Admin's default)."""
+    return pass_mark(cfg(conn, course_id), cat)
 
 
 def passing_settings(conn, course_id):

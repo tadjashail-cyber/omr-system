@@ -212,7 +212,7 @@ def register(app, D):
     def scan_grade(token):
         d, e = get_draft(token); ans = (request.get_json(silent=True) or {}).get('answers') or []
         ans = clean_answers(ans, e)
-        g_ = grade_answers(ans, key_of(e['id'])); c = cfg(db(), e['course_id']); gr = grade_for(g_['score'], g_['total'], c); g_['grade'] = gr; g_['remarks'] = remarks_for(gr, c)
+        g_ = grade_answers(ans, key_of(e['id'])); c = cfg(db(), e['course_id']); kind = e['exam_type'] or 'Quiz'; gr = grade_for(g_['score'], g_['total'], c, kind); g_['grade'] = gr; g_['remarks'] = remarks_for(gr, c, kind)
         key = key_of(e['id']); g_['result'] = ['right' if a and i < len(key) and a == key[i] else ('wrong' if a else '') for i, a in enumerate(ans)]   # per item, for the green / red colours
         return jsonify(g_)
 
@@ -250,7 +250,7 @@ def register(app, D):
         pub = conn.execute("SELECT 1 FROM grade_records WHERE exam_id=? AND student_id=? AND status='published'", (e['id'], s['id'])).fetchone() if old else None
         if old and (body.get('replace') is not True or (pub and body.get('ack_published') is not True)):
             return jsonify(error='A result already exists for this student and examination.', duplicate={'score': old['score'], 'total': old['total_items'], 'percentage': old['percentage'], 'date': (old['created_at'] or '')[:16], 'published': bool(pub)}), 409
-        key = key_of(e['id']); g_ = grade_answers(ans, key); c = cfg(conn, e['course_id']); gr = grade_for(g_['score'], g_['total'], c); rem = remarks_for(gr, c); now = datetime.now().isoformat()
+        key = key_of(e['id']); g_ = grade_answers(ans, key); c = cfg(conn, e['course_id']); kind = e['exam_type'] or 'Quiz'; gr = grade_for(g_['score'], g_['total'], c, kind); rem = remarks_for(gr, c, kind); now = datetime.now().isoformat()
         payload = json.dumps(ans); pj = json.dumps({k: {'id_digits': v['id_digits'], 'id_conf': v.get('id_conf')} for k, v in pages.items()})
         if old:
             conn.execute('UPDATE results SET score=?,total_items=?,percentage=?,remarks=?,answers_json=?,checked_by=?,created_at=?,verified_student_code=?,id_corrected=?,pages_json=? WHERE id=?',
