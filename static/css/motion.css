@@ -280,10 +280,10 @@ body.lg-leave .login{animation:hf-leave .42s cubic-bezier(.4,0,.6,1) forwards}
 }
 /* Scan animation (laptop and phone): a glowing sweep inside the box, corners pulse when the sheet is found */
 /* transform only (never top): the browser can move it without redrawing the page, so it stays smooth */
-@keyframes scan-sweep{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,calc(100% - 64px),0)}}
+@keyframes scan-breathe{0%,100%{opacity:.25}50%{opacity:.9}}
 @keyframes scan-line{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,calc(100% - 5px),0)}}
 @keyframes scan-pulse{50%{box-shadow:0 0 22px 7px #34d399cc;transform:scale(1.25)}}
-.cam.live .guide::after{content:"";position:absolute;left:2%;right:2%;top:0;bottom:0;border-radius:4px;background:linear-gradient(#2dd4bf00,#2dd4bf80 46%,#fff 50%,#2dd4bf80 54%,#2dd4bf00) top/100% 64px no-repeat;will-change:transform;animation:scan-sweep 1.6s ease-in-out infinite alternate}
+.cam.live .guide::after{content:"";position:absolute;inset:0;border:2px solid #2dd4bf;border-radius:8px;pointer-events:none;animation:scan-breathe 2.4s ease-in-out infinite}
 .cam.live .guide.g-ok i{animation:scan-pulse .9s ease-in-out infinite}
 .cam .laser i::before{top:0}
-.cam .laser i{will-change:transform;animation:scan-line 1.2s ease-in-out infinite alternate!important}
+.cam .laser i{will-change:transform;animation:scan-line 2.4s ease-in-out infinite alternate!important}
