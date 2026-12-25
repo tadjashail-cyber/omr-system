@@ -476,7 +476,7 @@ def migrate():
 init_db = migrate   # app.py keeps calling init_db()
 
 
-BACKUP_TABLES = ('students', 'exams', 'answer_keys', 'results', 'grade_records', 'calc_grades')   # parents first: restore order
+BACKUP_TABLES = ('students', 'exams', 'answer_keys', 'results', 'grade_records', 'calc_grades', 'student_extra_subjects')   # parents first: restore order
 BACKUPS_KEPT = 5
 
 

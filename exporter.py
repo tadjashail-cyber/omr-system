@@ -38,6 +38,9 @@ def xlsx_bytes(sheets):
             cell.fill = PatternFill('solid', fgColor='0B3D91')
         for r in rows:
             ws.append(list(r))
+        for row in ws.iter_rows():
+            for cell in row:
+                if cell.data_type == 'f': cell.data_type = 's'      # typed text such as =1+1 must never run as a formula
         for i, w in enumerate(widths or ()):
             ws.column_dimensions[chr(65 + i)].width = w
     out = io.BytesIO()
