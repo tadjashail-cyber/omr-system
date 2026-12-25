@@ -42,7 +42,7 @@ function guideCrop(v) {
   const g = $('guide').getBoundingClientRect(); if (!v.videoWidth || !g.width) return null;
   const p = pictureRect(v), m = 0.06;
   const x0 = Math.max(0, (g.left - g.width * m - p.left) / p.width), x1 = Math.min(1, (g.right + g.width * m - p.left) / p.width);
-  const y0 = Math.max(0, (g.top - g.height * m - p.top) / p.height), y1 = Math.min(1, (g.bottom + g.height * m - p.top) / p.height);
+  const y0 = Math.max(0, (g.top - g.height * m - p.top) / p.height), y1 = Math.min(1, (g.bottom + g.height * 0.12 - p.top) / p.height);
   return x1 > x0 && y1 > y0 ? {x: x0, y: y0, w: x1 - x0, h: y1 - y0} : null;
 }
 async function cropTo(blobIn, c) {
