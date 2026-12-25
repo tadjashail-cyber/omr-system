@@ -16,7 +16,42 @@ const note = (msg, cls = 'error') => { $('alerts').innerHTML = msg ? `<div class
 let track = null, torchOn = false, forceCam = '', openSeq = 0;
 const MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);   // phones keep the original simple camera behavior
 function setLive(on) {
-  $('cam').classList.toggle('live', on); document.body.style.overflow = on ? 'hidden' : '';
+  $('cam').classList.toggle('desk', !MOBILE); $('cam').classList.toggle('live', on); document.body.style.overflow = on ? 'hidden' : '';
+  placeGuide();
+}
+// the visible picture inside the <video> element (it may be letterboxed or cropped by object-fit)
+function pictureRect(v) {
+  const r = v.getBoundingClientRect(), f = getComputedStyle(v).objectFit === 'contain' ? Math.min : Math.max;
+  const sc = f(r.width / v.videoWidth, r.height / v.videoHeight), w = v.videoWidth * sc, h = v.videoHeight * sc;
+  return {left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h, sc};
+}
+// laptop view: keep the box on top of the picture itself, whatever shape the camera sends
+const deskView = matchMedia('(min-width:861px)');
+function placeGuide() {
+  const cam = $('cam'), v = $('video'), g = $('guide');
+  g.style.left = g.style.top = g.style.width = g.style.height = '';
+  if (MOBILE || !deskView.matches || !cam.classList.contains('live') || !v.videoWidth) return;
+  const p = pictureRect(v), c = cam.getBoundingClientRect(), h = Math.min(p.height * 0.90, p.width * 0.92 * 297 / 210);
+  g.style.height = h + 'px'; g.style.width = h * 210 / 297 + 'px';
+  g.style.left = p.left - c.left + p.width / 2 + 'px'; g.style.top = p.top - c.top + p.height / 2 + 'px';
+}
+addEventListener('resize', placeGuide);
+$('video').addEventListener('resize', placeGuide);
+// part of the camera frame to keep: the box plus a small margin so the corner marks are never shaved off
+function guideCrop(v) {
+  const g = $('guide').getBoundingClientRect(); if (!v.videoWidth || !g.width) return null;
+  const p = pictureRect(v), m = 0.06;
+  const x0 = Math.max(0, (g.left - g.width * m - p.left) / p.width), x1 = Math.min(1, (g.right + g.width * m - p.left) / p.width);
+  const y0 = Math.max(0, (g.top - g.height * m - p.top) / p.height), y1 = Math.min(1, (g.bottom + g.height * m - p.top) / p.height);
+  return x1 > x0 && y1 > y0 ? {x: x0, y: y0, w: x1 - x0, h: y1 - y0} : null;
+}
+async function cropTo(blobIn, c) {
+  if (!c) return blobIn;
+  const bmp = await createImageBitmap(blobIn), cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * c.w); cv.height = Math.round(bmp.height * c.h);
+  cv.getContext('2d').drawImage(bmp, bmp.width * c.x, bmp.height * c.y, bmp.width * c.w, bmp.height * c.h, 0, 0, cv.width, cv.height);
+  bmp.close?.();
+  return new Promise(r => cv.toBlob(r, 'image/jpeg', 0.95));
 }
 const savedCam = () => { try { return localStorage.getItem('omrCam') || ''; } catch (e) { return ''; } };
 const saveCam = id => { try { id ? localStorage.setItem('omrCam', id) : localStorage.removeItem('omrCam'); } catch (e) {} };
@@ -193,9 +228,10 @@ function cornerCount() {
   const v = $('video'), g = $('guide'); if (!v.videoWidth || !v.videoHeight) return -1;
   const vr = v.getBoundingClientRect(), gr = g.getBoundingClientRect(); if (!vr.width || !gr.width) return -1;
   const sc = getComputedStyle(v).objectFit === 'contain' ? Math.min(vr.width / v.videoWidth, vr.height / v.videoHeight) : Math.max(vr.width / v.videoWidth, vr.height / v.videoHeight);
-  const ox = vr.left + (vr.width - v.videoWidth * sc) / 2, oy = vr.top + (vr.height - v.videoHeight * sc) / 2, k = DET_W / v.videoWidth;
+  const ox = vr.left + (vr.width - v.videoWidth * sc) / 2, oy = vr.top + (vr.height - v.videoHeight * sc) / 2;
+  const k = Math.min(1, Math.max(DET_W / v.videoWidth, 260 / (gr.width / sc)));   // keep the box at least 260px wide so small marks survive
   const gx = (gr.left - ox) / sc * k, gy = (gr.top - oy) / sc * k, gw = gr.width / sc * k, gh = gr.height / sc * k;
-  const cw = DET_W, ch = Math.round(v.videoHeight * k);
+  const cw = Math.round(v.videoWidth * k), ch = Math.round(v.videoHeight * k);
   if (!detCv) { detCv = document.createElement('canvas'); }
   detCv.width = cw; detCv.height = ch; const cx = detCv.getContext('2d', {willReadFrequently: true}); cx.drawImage(v, 0, 0, cw, ch);
   const d = cx.getImageData(0, 0, cw, ch).data; let n = 0;
@@ -265,7 +301,8 @@ async function capture() {
   const v = $('video'); if (!v.videoWidth || capturing) return;
   capturing = true; $('btnShot').disabled = true;
   try {
-    const b = await grabStill(v); if (!b) throw new Error('empty');
+    const crop = guideCrop(v);   // read the box before anything moves or hides
+    const b = await cropTo(await grabStill(v), crop); if (!b) throw new Error('empty');
     blob = b; buzz(15);
     // freeze: the photo replaces the live picture at once (still full-screen) while the flash and chip play
     $('shot').src = URL.createObjectURL(b); $('shot').classList.remove('hide'); v.classList.add('hide'); $('guide').classList.add('hide'); $('camTip').classList.add('hide');
