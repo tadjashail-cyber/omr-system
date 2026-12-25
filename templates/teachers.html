@@ -7,6 +7,7 @@
 {{ assign_picker(subj_map, (me.course_id if me.role=='admin' else none)) }}
 <p class="muted span2" style="margin:0">A password is generated automatically after you create the account. You can copy it then.</p>
 <button class="btn primary span2">Create teacher &amp; generate password</button></form></section>{% endif %}
+<div data-live-search="Teacher name, email, subject, year or set"></div>
 <section class="panel"><h2>Teacher list & assignments</h2><div class="table-wrap"><table data-phone-cards><thead><tr><th>Teacher</th><th>Course</th><th>Assignments (year · set · subject)</th><th>Status</th><th>Manage</th></tr></thead><tbody>{% for t in rows %}<tr><td><b>{{ t.full_name }}</b><small>{{ t.email }}</small></td><td>{{ t.course_name }}</td>
 <td>{% for a in assigns[t.id] %}<div>{{ a.year_level }} · {{ a.class_set }} · {{ a|sl }} <form method="post" action="{{ url_for('delete_assignment',aid=a.id) }}" style="display:inline" data-confirm="Remove this assignment?">{{ csrf() }}<button class="btn small danger">✕</button></form></div>{% else %}<small>No assignments</small>{% endfor %}</td><td><span class="pill {{ t.status }}">{{ t.status }}</span></td>
 <td><details><summary class="btn small">Edit</summary><form method="post" action="{{ url_for('add_assignment',tid=t.id) }}" class="form-grid" style="min-width:230px">{{ csrf() }}{{ assign_picker(subj_map, t.course_id) }}<button class="btn small primary span2">Add assignment</button></form>

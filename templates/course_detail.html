@@ -7,7 +7,7 @@
   <div class="stat s-blue"><span class="stat-ic">{{ icon('users') }}</span><div><span>Teachers</span><strong>{{ use.teachers }}</strong></div></div>
   <div class="stat s-green"><span class="stat-ic">{{ icon('book') }}</span><div><span>Grade records</span><strong>{{ use.records }}</strong></div></div>
 </div>
-{% if unplaced %}<a class="draft-alert" href="{{ url_for('students',course=c.id,placed='no') }}">{{ icon('cap') }}<span><b>{{ unplaced }} student{{ '' if unplaced==1 else 's' }}</b> not placed in a class yet.</span><span class="go">View {{ icon('arrow') }}</span></a>{% endif %}
+{% if unplaced %}<a class="draft-alert" href="{{ url_for('students',course=c.id,q='not placed') }}">{{ icon('cap') }}<span><b>{{ unplaced }} student{{ '' if unplaced==1 else 's' }}</b> not placed in a class yet.</span><span class="go">View {{ icon('arrow') }}</span></a>{% endif %}
 <div class="quick-grid">
   <a class="quick q-blue" href="{{ url_for('students',course=c.id) }}"><b>{{ icon('cap') }}All students</b><span>View, correct, move or remove records</span></a>
   <a class="quick q-blue" href="{{ url_for('teachers',course=c.id) }}"><b>{{ icon('users') }}Teachers</b><span>Accounts and assignments</span></a>
@@ -18,7 +18,7 @@
 <p class="muted"><a href="{{ url_for('course_admins',course=c.id) }}">Manage this Course Admin {{ icon('arrow') }}</a></p>
 {% else %}{{ empty('shield','No Course Admin yet','Create one directly, or approve an application.', url_for('course_admins',course=c.id), 'Add Course Admin') }}{% endif %}</section>
 <section class="panel"><h2>Students by class</h2>
-{% if by_class %}<div class="table-wrap"><table><thead><tr><th>Year level</th><th>Class set</th><th>Students</th></tr></thead><tbody>{% for r in by_class %}<tr><td>{{ r.y }}</td><td>{{ r.s or '—' }}</td><td><a href="{{ url_for('students',course=c.id,year=r.y if r.y!='Not placed' else None,set=r.s or None,placed='no' if r.y=='Not placed' else None) }}"><b>{{ r.n }}</b></a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No students yet.</p>{% endif %}</section>
+{% if by_class %}<div class="table-wrap"><table><thead><tr><th>Year level</th><th>Class set</th><th>Students</th></tr></thead><tbody>{% for r in by_class %}<tr><td>{{ r.y }}</td><td>{{ r.s or '—' }}</td><td><a href="{{ url_for('students',course=c.id,q=r.y if r.y!='Not placed' else 'not placed',set=r.s or None) }}"><b>{{ r.n }}</b></a></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No students yet.</p>{% endif %}</section>
 </div>
 <section class="panel"><h2>Teachers</h2>{% if teachers %}<div class="table-wrap"><table><thead><tr><th>Teacher</th><th>Status</th></tr></thead><tbody>{% for t in teachers %}<tr><td><b>{{ t.full_name }}</b><small>{{ t.email }}</small></td><td><span class="pill {{ t.status }}">{{ t.status }}</span></td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No teachers yet.</p>{% endif %}</section>
 <section class="panel danger-zone"><h2>Course settings</h2>

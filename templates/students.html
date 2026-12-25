@@ -67,13 +67,12 @@
 <section class="panel">
   <form method="get" class="inline-form filter-row">
     {{ course_select() }}
-    <label>Search<input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Name, Student ID or email"></label>
+    <label>Search<input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Name, COL ID or year, e.g. 1st Year Set A"></label>
     {% if me.role != 'teacher' %}
-    <label>Year<select name="year"><option value="">All</option>{% for y in YEARS %}<option {% if args.get('year')==y %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
-    <label>Set<select name="set"><option value="">All</option>{% for s in SETS %}<option {% if args.get('set')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
-    <label>Class<select name="placed"><option value="">Any</option><option value="no" {% if args.get('placed')=='no' %}selected{% endif %}>Not placed yet</option></select></label>
+    <label>Set<select name="set"><option value="">All sets</option>{% for s in SETS %}<option {% if args.get('set')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
     {% endif %}
-    <button class="btn">Filter</button>
+    <label>Student type<select name="type"><option value="">All students</option><option value="irregular" {% if args.get('type')=='irregular' %}selected{% endif %}>Irregular</option><option value="summer" {% if args.get('type')=='summer' %}selected{% endif %}>Summer</option></select></label>
+    <button class="btn primary">Search</button>
   </form>
 </section>
 
