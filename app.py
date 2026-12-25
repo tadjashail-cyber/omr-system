@@ -1018,22 +1018,64 @@ def course_admins():
     return render_template('admins.html', rows=rows, new_cred=session.pop('new_cred', None))
 
 
+_YEAR_WORDS = {'1': 0, '1st': 0, 'first': 0, '2': 1, '2nd': 1, 'second': 1, '3': 2, '3rd': 2, 'third': 2, '4': 3, '4th': 3, 'fourth': 3}
+_YW = '(1st|2nd|3rd|4th|first|second|third|fourth|[1-4])'
+
+
+def parse_student_search(text):
+    """Split one search box text into (year level, class set, irregular, summer, not placed, name / ID words).
+    Examples: "1st year", "2nd year set b", "3rd year irregular", "summer", "juan cruz", "COL-23-0001"."""
+    t = ' '.join((text or '').lower().replace(',', ' ').split())
+    year = cset = None
+
+    def take(pattern):
+        nonlocal t
+        m = re.search(pattern, t)
+        if m: t = t[:m.start()] + ' ' + t[m.end():]
+        return m
+
+    irregular = bool(take(r'\birreg(ular)?\b'))
+    summer = bool(take(r'\bsummer\b'))
+    unplaced = bool(take(r'\bnot placed\b'))
+    m = take(r'\b' + _YW + r'[ -]*(?:year|yr)\b') or take(r'\b(?:year|yr)[ -]*([1-4])\b')
+    if m: year = YEARS[_YEAR_WORDS[m.group(1)]]
+    # "set a" always means the set; a lone letter counts only right after a year, so middle initials in names stay names
+    m = take(r'\bset[ -]*([a-e])\b') or (year and take(r'^\s*([a-e])\b'))
+    if m: cset = 'Set ' + m.group(1).upper()
+    return year, cset, irregular, summer, unplaced, t.split()
+
+
+def student_matches_words(s, words):
+    """Every word must be in the name, Student ID or email, in any order. "col 23 0001" also finds COL-23-0001."""
+    if not words: return True
+    hay = ' '.join((s[k] or '').lower() for k in ('full_name', 'student_code', 'email'))
+    if all(w in hay for w in words): return True
+    squash = lambda v: re.sub(r'[^a-z0-9]', '', v.lower())
+    typed = squash(''.join(words))
+    return typed.startswith('col') and typed in squash(s['student_code'] or '')
+
+
 @app.route('/students')
 @roles('admin', 'system_admin', 'teacher')
 def students():
     u = current_user(); a = active_assignment(); conn = db(); args = request.args
     rows = visible_students(u, a)
-    q = (args.get('q') or '').strip().lower()
-    if q: rows = [s for s in rows if q in (s['full_name'] or '').lower() or q in (s['student_code'] or '').lower() or q in (s['email'] or '').lower()]
-    if u['role'] != 'teacher':
-        if args.get('year') in YEARS: rows = [s for s in rows if s['year_level'] == args['year']]
-        if args.get('set') in SETS: rows = [s for s in rows if s['class_set'] == args['set']]
-        if args.get('placed') == 'no': rows = [s for s in rows if is_unplaced(s)]
     cn = {c['id']: c['name'] for c in conn.execute('SELECT * FROM courses')}
     extras = {}
     sem_by = {(r['course_id'], (r['code'] or '').upper()): r['semester'] for r in conn.execute('SELECT course_id, code, semester FROM subjects')}
     for x in conn.execute('SELECT * FROM student_extra_subjects ORDER BY year_level, subject').fetchall():
         d = dict(x); d['sem'] = sem_by.get((x['course_id'], (x['subject_code'] or '').upper())) or ''; extras.setdefault(x['student_id'], []).append(d)      # sem = semester of that subject
+    year, cset, irregular, summer, unplaced, words = parse_student_search(args.get('q'))
+    if args.get('set') in SETS: cset = args['set']
+    irregular = irregular or args.get('type') == 'irregular'
+    summer = summer or args.get('type') == 'summer'
+    if year: rows = [s for s in rows if s['year_level'] == year]
+    if cset: rows = [s for s in rows if s['class_set'] == cset]
+    if unplaced: rows = [s for s in rows if is_unplaced(s)]
+    # same rules as the Irregular / Summer badges in the list
+    if irregular: rows = [s for s in rows if any(x['sem'] != 'Summer' for x in extras.get(s['id'], []))]
+    if summer: rows = [s for s in rows if any(x['sem'] == 'Summer' and x['mode'] == 'add' for x in extras.get(s['id'], []))]
+    rows = [s for s in rows if student_matches_words(s, words)]
     return render_template('students.html', rows=rows, cn=cn, args=args, pending=pending_students(u), unplaced=unplaced_students(u) if u['role'] == 'teacher' else [],
                            extras=extras, subj_map=subjects_map(conn))
 
