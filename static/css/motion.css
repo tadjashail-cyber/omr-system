@@ -202,7 +202,8 @@ body.lg-leave .login{animation:hf-leave .42s cubic-bezier(.4,0,.6,1) forwards}
 .cap-chip{position:absolute;z-index:7;left:50%;top:calc(18px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:inline-flex;align-items:center;gap:7px;background:var(--ok);color:#fff;font-weight:700;font-size:15px;padding:8px 16px 8px 12px;border-radius:99px;box-shadow:0 6px 20px #0b5c3366;pointer-events:none}
 .cap-chip svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .laser{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden;background:#0b3d911f}
-.laser i{position:absolute;left:0;right:0;top:50%;height:3px;background:linear-gradient(90deg,transparent,#5eead4 14%,#fff 50%,#5eead4 86%,transparent);box-shadow:0 0 14px 4px #2dd4bf99,0 0 44px 14px #2dd4bf40}
+.laser i{position:absolute;inset:0}
+.laser i::before{content:"";position:absolute;left:0;right:0;top:50%;height:5px;background:linear-gradient(90deg,transparent,#5eead4 14%,#fff 50%,#5eead4 86%,transparent);box-shadow:0 0 14px 4px #2dd4bf99,0 0 44px 14px #2dd4bf40}
 .fig-wrap{position:relative}
 .mark-chip{position:absolute;left:8px;top:8px;background:var(--ok);color:#fff;font-weight:700;font-size:12px;line-height:1;padding:7px 11px;border-radius:99px;box-shadow:0 4px 12px #0b5c3355}
 .rem-pill{font-size:15px;padding:4px 14px}
@@ -211,12 +212,10 @@ body.lg-leave .login{animation:hf-leave .42s cubic-bezier(.4,0,.6,1) forwards}
   @keyframes omr-flash{0%{opacity:.9}100%{opacity:0}}
   @keyframes omr-chip{0%{opacity:0;transform:translateX(-50%) translateY(-10px) scale(.7)}60%{opacity:1;transform:translateX(-50%) scale(1.07)}100%{opacity:1;transform:translateX(-50%)}}
   @keyframes omr-freeze{0%{transform:scale(1.025)}100%{transform:scale(1)}}
-  @keyframes omr-laser{from{top:0}to{top:calc(100% - 3px)}}
   @keyframes omr-pop{0%{opacity:0;transform:scale(.4)}60%{opacity:1;transform:scale(1.18)}100%{transform:none}}
   .flash{animation:omr-flash .4s ease-out forwards}
   .cap-chip{animation:omr-chip .45s cubic-bezier(.2,1.2,.4,1) backwards}
   .cam img.shot:not(.hide){animation:omr-freeze .3s ease-out}
-  .laser i{animation:omr-laser 1.5s ease-in-out infinite alternate}
   .mark-chip{animation:omr-pop .55s cubic-bezier(.2,1.4,.4,1) .35s backwards}
   .pill.pop{animation:omr-pop .6s cubic-bezier(.2,1.5,.4,1) backwards}
 }
@@ -280,9 +279,11 @@ body.lg-leave .login{animation:hf-leave .42s cubic-bezier(.4,0,.6,1) forwards}
 .cam.desk.live::after{content:"";position:absolute;top:0;bottom:0;right:var(--side);width:1px;background:#ffffff1f}
 }
 /* Scan animation (laptop and phone): a glowing sweep inside the box, corners pulse when the sheet is found */
-@keyframes scan-sweep{from{top:0}to{top:calc(100% - 64px)}}
-@keyframes scan-line{from{top:0}to{top:calc(100% - 4px)}}
+/* transform only (never top): the browser can move it without redrawing the page, so it stays smooth */
+@keyframes scan-sweep{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,calc(100% - 64px),0)}}
+@keyframes scan-line{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,calc(100% - 5px),0)}}
 @keyframes scan-pulse{50%{box-shadow:0 0 22px 7px #34d399cc;transform:scale(1.25)}}
-.cam.live .guide::after{content:"";position:absolute;left:2%;right:2%;top:0;height:64px;border-radius:4px;background:linear-gradient(#2dd4bf00,#2dd4bf80 46%,#fff 50%,#2dd4bf80 54%,#2dd4bf00);animation:scan-sweep 1.6s ease-in-out infinite alternate}
+.cam.live .guide::after{content:"";position:absolute;left:2%;right:2%;top:0;bottom:0;border-radius:4px;background:linear-gradient(#2dd4bf00,#2dd4bf80 46%,#fff 50%,#2dd4bf80 54%,#2dd4bf00) top/100% 64px no-repeat;will-change:transform;animation:scan-sweep 1.6s ease-in-out infinite alternate}
 .cam.live .guide.g-ok i{animation:scan-pulse .9s ease-in-out infinite}
-.cam .laser i{height:5px;animation:scan-line 1.2s ease-in-out infinite alternate!important}
+.cam .laser i::before{top:0}
+.cam .laser i{will-change:transform;animation:scan-line 1.2s ease-in-out infinite alternate!important}
