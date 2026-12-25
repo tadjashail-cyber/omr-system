@@ -470,3 +470,4 @@ body.lg-desk.lg-leave .login-panel{animation:lg-panel-out .5s cubic-bezier(.4,0,
 body.lg-desk.lg-leave .login-brand{animation:lg-brand-glow .5s ease forwards}
 body.lg-desk.lg-leave .login-brand .rays{animation:lg-rays-zoom .55s cubic-bezier(.4,0,.6,1) forwards}
 @media(prefers-reduced-motion:reduce){.keep-box,.keep-box svg{transition:none}.pw-sweep::before,.pw-lock{animation-duration:.01ms!important}}
+[hidden]{display:none!important}   /* rows hidden by search stay hidden, also in phone card layout */
