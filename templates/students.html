@@ -65,14 +65,13 @@
 {% endif %}
 
 <section class="panel">
-  <form method="get" class="inline-form filter-row">
+  <form method="get" onchange="if(event.target.tagName==='SELECT')this.submit()" class="inline-form filter-row">
     {{ course_select() }}
-    <label>Search<input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Name, COL ID or year, e.g. 1st Year Set A"></label>
+    <div data-live-search="Name, COL ID or year, e.g. 1st Year Set A"></div>
     {% if me.role != 'teacher' %}
     <label>Set<select name="set"><option value="">All sets</option>{% for s in SETS %}<option {% if args.get('set')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
     {% endif %}
     <label>Student type<select name="type"><option value="">All students</option><option value="irregular" {% if args.get('type')=='irregular' %}selected{% endif %}>Irregular</option><option value="summer" {% if args.get('type')=='summer' %}selected{% endif %}>Summer</option></select></label>
-    <button class="btn primary">Search</button>
   </form>
 </section>
 
@@ -82,7 +81,6 @@
       <h2>Student list</h2>
       <p class="muted">{{ rows|length }} student record(s) {% if is_sys %}shown{% else %}visible in your assigned scope{% endif %}. School Year {{ school_year }}.{% if me.role=='teacher' and active %} Showing every student of <b>{{ active.year_level }} · {{ active.class_set }}</b>{% if active.subject not in ('*','ALL') %} (subject {{ active|sl }}){% endif %}. Students are not enrolled per subject.{% endif %}</p>
     </div>
-    {% if me.role == 'admin' %}<a class="btn small" href="{{ url_for('year_end', **({'course': sel_course.id} if sel_course else {})) }}">{{ icon('calendar') }}Year-end Cleanup</a>{% endif %}
   </div>
   <div class="table-wrap">
     <table class="cards">

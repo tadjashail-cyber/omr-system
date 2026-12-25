@@ -11,7 +11,7 @@
   <h2>{{ icon('cap') }} Promote students</h2>
   <p class="muted" style="margin-top:4px">Only the Course Admin promotes. Order: 1) start the new school year (below), 2) promote. Promoted students count as registered, so they do not register again. Before promoting or deleting you are asked to save a copy (Excel on laptop, PDF on phone).{% if stale_n < studs|length %} <b>{{ studs|length - stale_n }}</b> student(s) here are already registered for {{ cur_sy }} and cannot be promoted yet.{% endif %}</p>
   <div class="actions" style="margin:8px 0">{% for y in YEARS %}<a class="btn small {{ 'primary' if y==year }}" href="{{ url_for('year_end', year=y) }}">{{ y }} ({{ year_counts[y] }})</a>{% endfor %}</div>
-  <form method="get" class="inline-form"><input type="hidden" name="year" value="{{ year }}"><label>Search<input type="search" name="q" value="{{ q }}" placeholder="Name or Student ID"></label><button class="btn">Filter</button></form>
+  <form method="get" onchange="if(event.target.tagName==='SELECT')this.submit()" class="inline-form"><input type="hidden" name="year" value="{{ year }}"><div data-live-search="Name or Student ID" data-uncheck-hidden></div></form>
   {% if studs %}
   <form method="post" action="{{ url_for('year_end_action') }}">{{ csrf() }}<input type="hidden" name="year" value="{{ year }}">
     <div class="actions" style="margin:10px 0">
