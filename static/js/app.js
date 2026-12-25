@@ -34,7 +34,7 @@ document.addEventListener('submit', e => { const m = e.target.dataset.confirm; i
 document.addEventListener('click', e => { const x = e.target.closest('.alert-x'); if (x) x.closest('.alert')?.remove(); });
 
 // Select-all checkbox in a table header; confirm before a button that says data-confirm-click.
-document.addEventListener('change', e => { const a = e.target.closest('[data-check-all]'); if (a) a.closest('table').querySelectorAll('tbody input[type=checkbox][name=ids]').forEach(c => c.checked = a.checked); });
+document.addEventListener('change', e => { const a = e.target.closest('[data-check-all]'); if (a) a.closest('table').querySelectorAll('tbody input[type=checkbox][name=ids]').forEach(c => c.checked = a.checked && !c.closest('tr').hidden); });
 // In-page confirmation dialog (the browser's confirm() is often hidden or skipped in mobile apps / PWAs).
 function askConfirm(title, message, okLabel, onOk) {
   const wrap = document.createElement('div');
@@ -128,3 +128,42 @@ document.addEventListener('change', e => {
   if (e.target.closest('[data-reset-save]')) { const f = e.target.form; f.querySelector('[name=saved]').value = '0'; f.querySelectorAll('[data-needs-save]').forEach(x => { x.disabled = true; }); }
   const a = e.target.closest('[data-check-all-ids]'); if (a) a.closest('form').querySelectorAll('input[name=ids]').forEach(c => { c.checked = a.checked; });
 });
+
+// Instant search for long lists: <div data-live-search="hint"></div> filters the page's table rows (and [data-search-item] cards) while typing.
+(() => {
+  const spot = document.querySelector('[data-live-search]'); if (!spot) return;
+  const norm = v => v.toLowerCase().replace(/[·,\/]/g, ' ').replace(/\s+/g, ' ').trim();
+  const squash = v => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const textOf = el => { const c = el.cloneNode(true); c.querySelectorAll('details,form,button,select,script,.btn').forEach(x => x.remove()); c.querySelectorAll('td,small,br,div,b').forEach(x => x.after(' ')); return c.textContent; };
+  const main = spot.closest('main') || document.body;
+  const items = [...main.querySelectorAll('table > tbody > tr, [data-search-item]')]
+    .filter(el => !el.matches('.grp') && !el.querySelector(':scope > td[colspan]') && !el.parentElement.closest('[data-search-item]'))
+    .map(el => { const head = el.closest('section')?.querySelectorAll(':scope > h2, :scope > p') || []; return { el, text: norm([...head].map(textOf).join(' ') + ' ' + textOf(el)) }; });
+  if (!items.length) return;
+  spot.className = 'panel';
+  spot.innerHTML = '<label style="margin:0">Search<input type="search" autocomplete="off"></label><p class="muted" role="status" style="margin:6px 0 0"></p>';
+  const input = spot.querySelector('input'), status = spot.querySelector('p');
+  input.placeholder = spot.dataset.liveSearch;
+  const matcher = q => {
+    let t = norm(q); const need = [];
+    let year = false;
+    t = t.replace(/\b(1st|2nd|3rd|4th) ?(?:year|yr)\b/, (m, y) => { year = true; need.push(new RegExp('\\b' + y + ' year\\b')); return ' '; });
+    t = t.replace(/\bset ?([a-e])\b/, (m, x) => { need.push(new RegExp('\\bset ' + x + '\\b')); return ' '; });
+    if (year) t = t.replace(/^\s*([a-e])\b/, (m, x) => { need.push(new RegExp('\\bset ' + x + '\\b')); return ' '; });
+    const words = t.split(' ').filter(Boolean), code = squash(t);
+    return text => need.every(r => r.test(text)) && (words.every(w => text.includes(w)) || (code.startsWith('col') && squash(text).includes(code)));
+  };
+  input.addEventListener('input', () => {
+    const match = matcher(input.value); let shown = 0;
+    items.forEach(({ el, text }) => {
+      const ok = match(text); el.hidden = !ok; if (ok) shown++;
+      if (!ok && spot.hasAttribute('data-uncheck-hidden')) el.querySelectorAll('input[type=checkbox]').forEach(c => { c.checked = false; });
+    });
+    // hide activity headings and whole sections that have nothing left to show
+    main.querySelectorAll('tr.grp').forEach(g => { let r = g.nextElementSibling, any = false; while (r && !r.matches('.grp')) { any = any || !r.hidden; r = r.nextElementSibling; } g.hidden = !any; });
+    new Set(items.map(i => i.el.closest('section:not([data-search-item])')).filter(Boolean)).forEach(sec => { sec.hidden = !items.some(i => sec.contains(i.el) && !i.el.hidden); });
+    status.textContent = input.value.trim() ? (shown ? shown + ' found' : 'Nothing found. Check the spelling or clear the search.') : '';
+  });
+  // Enter in this box must not submit anything
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+})();
