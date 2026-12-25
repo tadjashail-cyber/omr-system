@@ -126,7 +126,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.closest('[data-reset-save]')) { const f = e.target.form; f.querySelector('[name=saved]').value = '0'; f.querySelectorAll('[data-needs-save]').forEach(x => { x.disabled = true; }); }
-  const a = e.target.closest('[data-check-all-ids]'); if (a) a.closest('form').querySelectorAll('input[name=ids]').forEach(c => { c.checked = a.checked; });
+  const a = e.target.closest('[data-check-all-ids]'); if (a) a.closest('form').querySelectorAll('input[name=ids]').forEach(c => { c.checked = a.checked && !c.closest('[hidden]'); });
 });
 
 // Instant search for long lists: <div data-live-search="hint"></div> filters the page's table rows (and [data-search-item] cards) while typing.
@@ -140,7 +140,8 @@ document.addEventListener('change', e => {
     .filter(el => !el.matches('.grp') && !el.querySelector(':scope > td[colspan]') && !el.parentElement.closest('[data-search-item]'))
     .map(el => { const head = el.closest('section')?.querySelectorAll(':scope > h2, :scope > p') || []; return { el, text: norm([...head].map(textOf).join(' ') + ' ' + textOf(el)) }; });
   if (!items.length) return;
-  spot.className = 'panel';
+  const form = spot.closest('form');
+  if (form) { spot.style.flex = '1 1 100%'; form.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.type === 'search') e.preventDefault(); }); } else spot.className = 'panel';
   spot.innerHTML = '<label style="margin:0">Search<input type="search" autocomplete="off"></label><p class="muted" role="status" style="margin:6px 0 0"></p>';
   const input = spot.querySelector('input'), status = spot.querySelector('p');
   input.placeholder = spot.dataset.liveSearch;
