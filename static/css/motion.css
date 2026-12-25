@@ -266,3 +266,20 @@ body.lg-leave .login{animation:hf-leave .42s cubic-bezier(.4,0,.6,1) forwards}
 .pbar i{display:block;height:100%;width:0;border-radius:inherit;background:var(--blue);transition:width .6s ease-out}
 .mark-chip.warn{top:40px;background:#b45309;box-shadow:0 4px 12px #b4530955}
 @media (prefers-reduced-motion:reduce){.pbar i,.guide,.guide i{transition:none}}
+
+/* ===== Laptop camera view: picture on the left, instructions and controls on the right ===== */
+@media(min-width:861px){
+.cam.desk.live{background:#0d1726;--side:320px}
+.cam.desk.live video,.cam.desk.live img.shot{position:absolute;left:24px;top:24px;width:calc(100% - var(--side) - 48px);height:calc(100% - 48px);object-fit:contain}
+.cam.desk.live .cam-tip,.cam.desk.live .cam-stat{left:auto;right:24px;width:calc(var(--side) - 48px);max-width:none;transform:none;text-align:left;text-shadow:none;border-radius:10px;padding:14px 16px;font-size:15px;line-height:1.5;bottom:auto}
+.cam.desk.live .cam-tip{top:24px;background:#ffffff12}
+.cam.desk.live .cam-stat{top:190px}
+.cam.desk.live .cam-bar{left:auto;right:0;bottom:0;width:var(--side);justify-content:center;gap:18px;background:none;padding:24px}
+.cam.desk.live .cam-bar select{max-width:100%}
+.cam.desk.live .guide{box-shadow:0 0 0 999px #0d172699}
+.cam.desk.live::after{content:"";position:absolute;top:0;bottom:0;right:var(--side);width:1px;background:#ffffff1f}
+}
+/* Scan feedback on laptops stays visible even when Windows "Animation effects" is off */
+@keyframes desk-laser{from{top:0}to{top:calc(100% - 3px)}}
+.cam.desk .laser i{animation:desk-laser 1.5s ease-in-out infinite alternate!important}
+.cam.desk.live .guide::after{content:"";position:absolute;left:4%;right:4%;height:2px;top:0;background:#5eead4;box-shadow:0 0 12px 3px #2dd4bf80;animation:desk-laser 2.2s ease-in-out infinite alternate}
