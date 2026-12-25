@@ -279,7 +279,10 @@ body.lg-leave .login{animation:hf-leave .42s cubic-bezier(.4,0,.6,1) forwards}
 .cam.desk.live .guide{box-shadow:0 0 0 999px #0d172699}
 .cam.desk.live::after{content:"";position:absolute;top:0;bottom:0;right:var(--side);width:1px;background:#ffffff1f}
 }
-/* Scan feedback on laptops stays visible even when Windows "Animation effects" is off */
-@keyframes desk-laser{from{top:0}to{top:calc(100% - 3px)}}
-.cam.desk .laser i{animation:desk-laser 1.5s ease-in-out infinite alternate!important}
-.cam.desk.live .guide::after{content:"";position:absolute;left:4%;right:4%;height:2px;top:0;background:#5eead4;box-shadow:0 0 12px 3px #2dd4bf80;animation:desk-laser 2.2s ease-in-out infinite alternate}
+/* Scan animation (laptop and phone): a glowing sweep inside the box, corners pulse when the sheet is found */
+@keyframes scan-sweep{from{top:0}to{top:calc(100% - 64px)}}
+@keyframes scan-line{from{top:0}to{top:calc(100% - 4px)}}
+@keyframes scan-pulse{50%{box-shadow:0 0 22px 7px #34d399cc;transform:scale(1.25)}}
+.cam.live .guide::after{content:"";position:absolute;left:2%;right:2%;top:0;height:64px;border-radius:4px;background:linear-gradient(#2dd4bf00,#2dd4bf80 46%,#fff 50%,#2dd4bf80 54%,#2dd4bf00);animation:scan-sweep 1.6s ease-in-out infinite alternate}
+.cam.live .guide.g-ok i{animation:scan-pulse .9s ease-in-out infinite}
+.cam .laser i{height:5px;animation:scan-line 1.2s ease-in-out infinite alternate!important}
