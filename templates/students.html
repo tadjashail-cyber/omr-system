@@ -102,7 +102,7 @@
         {% for student in rows %}
         <tr>
           <td data-label="Student ID"><b>{{ student.student_code }}</b></td>
-          <td data-label="Name">{{ student.full_name }}{% if student.self_registered %}<small><span class="pill ok">self-registered</span></small>{% endif %}{% if school_year and student.school_year != school_year %} <small><span class="pill warn" title="Has not registered again for School Year {{ school_year }}">not re-registered</span></small>{% endif %}</td>
+          <td data-label="Name">{{ student.full_name }}{% set ex = extras.get(student.id, []) %}{% if ex|rejectattr('sem', 'equalto', 'Summer')|list %} <small><span class="pill warn">Irregular</span></small>{% endif %}{% if ex|selectattr('mode', 'equalto', 'add')|selectattr('sem', 'equalto', 'Summer')|list %} <small><span class="pill ok">Summer</span></small>{% endif %}{% if student.self_registered %}<small><span class="pill ok">self-registered</span></small>{% endif %}{% if school_year and student.school_year != school_year %} <small><span class="pill warn" title="Has not registered again for School Year {{ school_year }}">not re-registered</span></small>{% endif %}</td>
           <td data-label="Email" style="overflow-wrap:anywhere">{% if student.email %}{{ student.email }}{% else %}<span class="pill">no email yet</span>{% endif %}</td>
           {% if me.role != 'teacher' %}<td data-label="Course">{{ cn.get(student.course_id, '—') }}</td>{% endif %}
           <td data-label="Year Level">{% if student.year_level %}{{ student.year_level }}{% else %}<span class="pill warn">not placed</span>{% endif %}</td>
@@ -121,7 +121,7 @@
                 <button class="btn small primary span2" type="submit">Save changes</button>
               </form>
               {% if student.year_level %}
-              <div style="margin-top:10px;min-width:250px"><b>Irregular subjects</b>
+              <div style="margin-top:10px;min-width:250px"><b>Irregular / Summer subjects</b>
                 {% for x in extras.get(student.id, []) %}
                 <form method="post" action="{{ url_for('remove_extra_subject', sid=student.id, xid=x.id) }}" style="display:flex;gap:6px;align-items:center;margin:4px 0">{{ csrf() }}
                   <span class="pill {{ 'ok' if x.mode=='add' else 'warn' }}">{{ 'also takes' if x.mode=='add' else 'not taking' }}</span>
@@ -134,7 +134,7 @@
                   <label class="span2">Type<select name="mode"><option value="add">Also takes this subject (another year / set)</option><option value="skip">Not taking this subject (own class)</option></select></label>
                   <label>Year Level of subject<select name="year_level"><option value="">Select</option>{% for y in YEARS %}<option>{{ y }}</option>{% endfor %}</select></label>
                   <label>Class Set of subject<select name="class_set"><option value="">Select</option>{% for st in SETS %}<option>{{ st }}</option>{% endfor %}</select></label>
-                  <button class="btn small span2" type="submit">Add irregular subject</button>
+                  <button class="btn small span2" type="submit">Add subject</button>
                 </form>
                 <small class="muted">The subject picks its own year level. The student keeps appearing in it even after promotion, until you remove it.</small>
                 {% else %}<small class="muted">Only the Course Admin can add or remove irregular subjects.</small>{% endif %}
