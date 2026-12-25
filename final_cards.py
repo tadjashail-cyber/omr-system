@@ -57,6 +57,11 @@ def build_cards(conn, course_ids, school_year):
                 if v and _released(scopes, sub, sy_, sc_) and all(r['status'] == 'published' for r in v):
                     grade = subject_grade(v, c) if (c['weights'] or not c['saved']) else None
                 rows.append({'subject': sub, 'grade': grade, 'result': remarks_for(grade, c)})
+            for x in ex:                           # irregular: home-class subject not taken yet, still listed on the record
+                sub = (x['subject'] or '').strip()
+                if x['mode'] == 'skip' and sub.lower() not in names:
+                    rows.append({'subject': sub, 'grade': None, 'result': None, 'not_taken': True})
+            rows.sort(key=lambda r: r['subject'].lower())
             if not any(r['grade'] is not None for r in rows):
                 continue
             terms = []
@@ -64,10 +69,11 @@ def build_cards(conn, course_ids, school_year):
                 part = [r for r in rows if (sems.get(r['subject'].lower()) or NO_SEM) == label]
                 if not part:
                     continue
-                done = [r['grade'] for r in part if r['grade'] is not None]
-                complete = len(done) == len(part) and label != NO_SEM
+                taken = [r for r in part if not r.get('not_taken')]      # a subject not taken yet is shown but not averaged
+                done = [r['grade'] for r in taken if r['grade'] is not None]
+                complete = bool(taken) and len(done) == len(taken) and label != NO_SEM
                 total = round(sum(done) / len(done), 2) if complete else None
-                terms.append({'label': label, 'rows': part, 'done': len(done), 'complete': complete, 'total': total, 'result': remarks_for(total, c)})
+                terms.append({'label': label, 'rows': part, 'count': len(taken), 'done': len(done), 'complete': complete, 'total': total, 'result': remarks_for(total, c)})
             cards.append({'name': s['full_name'], 'code': s['student_code'], 'year': year, 'set': cset, 'terms': terms})
     return cards
 

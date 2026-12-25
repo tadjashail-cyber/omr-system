@@ -1249,7 +1249,7 @@ def year_end():
                            deletable=[y for y in year_options() if y < sy or (y == sy and previous_year(conn, sy))],
                            year=year, studs=studs, q=q, next_year=NEXT_YEAR.get(year), year_counts={y: sum(1 for x in allv if x['year_level'] == y) for y in YEARS},
                            stale_n=sum(1 for x in studs if is_stale(x, sy)), cur_sy=sy,
-                           irregular={r['student_id']: r['n'] for r in conn.execute("SELECT student_id, COUNT(*) n FROM student_extra_subjects WHERE mode='add' GROUP BY student_id")})
+                           irregular={r['student_id']: r['n'] for r in conn.execute("SELECT student_id, COUNT(*) n FROM student_extra_subjects x WHERE x.mode='add' AND NOT EXISTS (SELECT 1 FROM subjects b WHERE b.course_id=x.course_id AND b.code=x.subject_code AND b.semester='Summer') GROUP BY student_id")})
 
 
 @app.route('/students/year-end/action', methods=['POST'])
