@@ -200,7 +200,7 @@ def inject():
 def headers(r):
     r.headers['X-Content-Type-Options'] = 'nosniff'; r.headers['X-Frame-Options'] = 'SAMEORIGIN'
     r.headers['Permissions-Policy'] = 'camera=(self)'
-    if request.path != '/login': r.headers['X-Robots-Tag'] = 'noindex, nofollow'     # only the login page may appear in search; records stay out
+    if request.path not in ('/', '/login'): r.headers['X-Robots-Tag'] = 'noindex, nofollow'     # only the home redirect and login page may appear in search; records stay out
     return r
 
 
@@ -216,7 +216,7 @@ def healthz(): return Response('ok', mimetype='text/plain')   # for Render healt
 
 
 @app.route('/robots.txt')
-def robots(): return Response('User-agent: *\nAllow: /login$\nAllow: /static/\nAllow: /sitemap.xml\nDisallow: /\nSitemap:' + url_for('sitemap', _external=True) + '\n', mimetype='text/plain')
+def robots(): return Response('User-agent: *\nAllow: /$\nAllow: /login$\nAllow: /static/\nAllow: /sitemap.xml\nDisallow: /\nSitemap:' + url_for('sitemap', _external=True) + '\n', mimetype='text/plain')
 
 
 @app.route('/sitemap.xml')
