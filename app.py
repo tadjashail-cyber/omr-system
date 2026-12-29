@@ -200,7 +200,7 @@ def inject():
 def headers(r):
     r.headers['X-Content-Type-Options'] = 'nosniff'; r.headers['X-Frame-Options'] = 'SAMEORIGIN'
     r.headers['Permissions-Policy'] = 'camera=(self)'
-    if request.path not in ('/', '/login'): r.headers['X-Robots-Tag'] = 'noindex, nofollow'     # only the home redirect and login page may appear in search; records stay out
+    if request.path not in ('/', '/login'): r.headers['X-Robots-Tag'] = 'noindex, nofollow'     # only the home page and login page may appear in search; records stay out
     return r
 
 
@@ -221,7 +221,7 @@ def robots(): return Response('User-agent: *\nAllow: /$\nAllow: /login$\nAllow: 
 
 @app.route('/sitemap.xml')
 def sitemap():
-    return Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + url_for('login', _external=True) + '</loc></url></urlset>\n', mimetype='application/xml')
+    return Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://omr-system-fasq.onrender.com/</loc></url></urlset>\n', mimetype='application/xml')
 
 
 @app.errorhandler(403)
@@ -238,7 +238,10 @@ def e400(e): return render_template('error.html', code=400, msg=getattr(e, 'desc
 
 # ---- auth ------------------------------------------------------------------
 @app.route('/')
-def home(): return redirect(url_for('dashboard') if current_user() else url_for('my_records') if current_student() else url_for('login'))
+def home():     # signed-in users go to their pages; visitors (and Google) get the public landing page
+    if current_user(): return redirect(url_for('dashboard'))
+    if current_student(): return redirect(url_for('my_records'))
+    return render_template('landing.html')
 
 
 # Simple brute-force protection for every sign-in form (per IP + identity, and per IP overall).
