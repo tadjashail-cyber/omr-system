@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OMR System</title>
+<meta name="description" content="OMR System is the web-based examination checking system of Hardam Furigay College Foundation Inc. It scans answer sheets, grades them automatically and keeps student records in one place.">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="{{ url_for('home', _external=True) }}">
+{% if gsc_token %}<meta name="google-site-verification" content="{{ gsc_token }}">{% endif %}
+<meta property="og:type" content="website">
+<meta property="og:title" content="OMR System">
+<meta property="og:description" content="Scan answer sheets, grade them automatically and keep every student record in one place.">
+<meta property="og:url" content="{{ url_for('home', _external=True) }}">
+<meta property="og:image" content="{{ url_for('static', filename='images/og-image.png', _external=True) }}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='favicon-32.png') }}">
+<link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Poppins:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<style>
+  .landing{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--navy);color:#fff}
+  .landing main{max-width:560px;text-align:center}
+  .landing img{width:120px;height:auto}
+  .landing h1{font-size:40px;margin:18px 0 12px}
+  .landing p{margin:0 0 14px;color:#dce8fb}
+  .landing .btn{margin:12px 0 28px;min-width:180px;background:#fff;color:var(--navy);border-color:#fff;text-decoration:none}
+  .landing .btn:hover{background:var(--sky)}
+  .landing small{color:#a9c3ee}
+</style>
+</head>
+<body>
+<div class="landing">
+  <main>
+    <img src="{{ url_for('static', filename='images/hardam-furigay-logo-clean.png') }}" alt="Furigay Colleges logo">
+    <h1>OMR System</h1>
+    <p>A web-based examination checking system for Hardam Furigay College Foundation Inc.</p>
+    <p>Teachers scan answer sheets, the system grades them automatically, and student records are kept in one place.</p>
+    <a class="btn" href="{{ url_for('login') }}">Login</a>
+    <small>Hardam Furigay College Foundation Inc.</small>
+  </main>
+</div>
+</body>
+</html>
