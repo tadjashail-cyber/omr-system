@@ -20,6 +20,7 @@ migrate() runs on every start and is safe to repeat:
 import json
 import os
 import re
+import time
 from datetime import datetime
 
 import psycopg2
@@ -143,7 +144,13 @@ class Connection:
 def get_db():
     if not DATABASE_URL:
         raise RuntimeError('DATABASE_URL is not set. Put your Neon connection string in the DATABASE_URL environment variable.')
-    return Connection(psycopg2.connect(DATABASE_URL, connect_timeout=15))
+    for attempt in (1, 2, 3, 4):          # Neon may be waking up or briefly unreachable: try again before giving up
+        try:
+            return Connection(psycopg2.connect(DATABASE_URL, connect_timeout=15))
+        except psycopg2.OperationalError as e:
+            if attempt == 4: raise
+            print(f'Database connection failed (attempt {attempt} of 4): {e}', flush=True)
+            time.sleep(attempt * 2)
 
 
 # ---------------------------------------------------------------------------
