@@ -1,9 +1,12 @@
 """Phone-photo processing: cleaning, alignment, page/ID/answer detection.
 Honest limits: this is classical computer vision + a small digit model. Always review before saving."""
-import itertools, math
+import io, itertools, math, threading
 import numpy as np
 import cv2
+from PIL import Image
 from . import layout as L
+
+SCAN_LOCK = threading.Lock()              # one picture at a time: the free server has only 512 MB of memory
 
 S = 2                                   # warped pixels per PDF point
 OUT_W, OUT_H = L.PAGE_W * S, L.PAGE_H * S
@@ -16,7 +19,14 @@ def _px(x, y):
 
 
 def decode(image_bytes):
-    img = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+    flag = cv2.IMREAD_COLOR
+    try:                                  # very large photos are shrunk while decoding, to save memory
+        side = max(Image.open(io.BytesIO(image_bytes)).size)    # reads the header only
+        if side >= 10400: flag = cv2.IMREAD_REDUCED_COLOR_4
+        elif side >= 5200: flag = cv2.IMREAD_REDUCED_COLOR_2
+    except Exception:
+        pass                              # unknown header: let OpenCV decide
+    img = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), flag)
     if img is None:
         return None
     m = max(img.shape[:2])
@@ -299,6 +309,11 @@ def layout_matches(g, labels, page):
 
 
 def process_page(image_bytes, labels, total_pages):
+    with SCAN_LOCK:
+        return _process_page(image_bytes, labels, total_pages)
+
+
+def _process_page(image_bytes, labels, total_pages):
     """Full pipeline for one captured page. Returns dict with ok/error/warnings and artefacts."""
     img = decode(image_bytes)
     if img is None:
